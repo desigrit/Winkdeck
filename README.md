@@ -29,6 +29,6 @@ The plug glows as the watts climb. Sparks follow a build until it passes. Slide 
 
 ## Room for the conversation
 
-Tap **Listen** and the dashboard makes room for live captions powered by [Sunno](https://github.com/desigrit/sunno).
+Tap **Listen** and the dashboard makes room for live captions and transcription of screen and media content, powered by [Sunno](https://github.com/desigrit/sunno).
 
 ![Live captions expand on the left. System meters move to the top bar and six cards stay within reach on the right.](https://raw.githubusercontent.com/desigrit/Winkdeck/main/docs/media/live-captions.png?v=002d38948d)
