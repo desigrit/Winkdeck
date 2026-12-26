@@ -1,4 +1,4 @@
-"""Let Sunno register its existing CUDA files while HQ keeps its own data directory."""
+"""Let Sunno register its existing CUDA files while Winkdeck keeps its own data directory."""
 import hashlib
 import json
 import os
@@ -19,7 +19,7 @@ def compatible_cache(local, manifest):
         if not (root / ".payload-complete").is_file():
             continue
         try:
-            # Match the exact build bundled with HQ before loading any external DLL.
+            # Match the exact build bundled with Winkdeck before loading any external DLL.
             for item in files:
                 path = root / item["path"]
                 if path.stat().st_size != item["size"]:

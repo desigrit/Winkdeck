@@ -123,7 +123,7 @@ public sealed class Hue : IDisposable
     {
         string fingerprint = "";
         using var web = Connect(ip, "", s => fingerprint = s);
-        using var response = await web.PostAsJsonAsync("api", new { devicetype = "hq#companion" }, token);
+        using var response = await web.PostAsJsonAsync("api", new { devicetype = "winkdeck#companion" }, token);
         response.EnsureSuccessStatusCode();
         var answer = await response.Content.ReadFromJsonAsync<JsonElement>(token);
         if (answer[0].TryGetProperty("success", out var ok))

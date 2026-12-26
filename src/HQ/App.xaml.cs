@@ -63,8 +63,8 @@ internal sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "HQ";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "HQ.ico"));
+        Title = "Winkdeck";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Winkdeck.ico"));
         AppWindow.IsShownInSwitchers = false;
         _speech = new Speech(Post);
         _speech.Changed += SpeechChanged; _speech.Failed += Notice;

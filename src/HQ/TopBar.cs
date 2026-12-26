@@ -42,8 +42,8 @@ internal sealed partial class MainWindow
             SmallChange = 1, LargeChange = 10, IsThumbToolTipEnabled = false,
             Opacity = 0, VerticalAlignment = VerticalAlignment.Center
         }, 66, 3, 248, 60);
-        slider.Named("HQ brightness");
-        AutomationProperties.SetHelpText(slider, "Adjust HQ only. The display and room lights stay unchanged.");
+        slider.Named("Winkdeck brightness");
+        AutomationProperties.SetHelpText(slider, "Adjust Winkdeck only. The display and room lights stay unchanged.");
         // Keep the native range for keyboard and accessibility. The full 248 by 60
         // surface drives the same value and centers the thumb on the icon baseline.
         var track = tray.At(new Canvas { Background = Brush(Clear), ManipulationMode = ManipulationModes.None },
@@ -86,13 +86,13 @@ internal sealed partial class MainWindow
         track.PointerCanceled += (_, _) => pointer = null;
         track.PointerCaptureLost += (_, _) => pointer = null;
         var amount = tray.Label($"{_prefs.Brightness}%", 319, 0, 81, 66, 21, Ink, true, TextAlignment.Center).Tabular();
-        var sun = _brightnessButton = c.At(Btn("Dim HQ", () => SetDimmer(!_dimming), bg: Card, iconOnly: true),
+        var sun = _brightnessButton = c.At(Btn("Dim Winkdeck", () => SetDimmer(!_dimming), bg: Card, iconOnly: true),
             right - (_dimming ? width : 66), y, 66, 66);
         sun.CornerRadius = new(33);
         sun.Content = Art(new MotionArt.Daylight { Color_FFFFFF = Brush(Ink).Color }, 31, 31, play: false);
         void Explain() => AutomationProperties.SetItemStatus(sun, $"{_prefs.Brightness}% brightness");
         Explain(); tray.Show(_dimming);
-        ToolTipService.SetToolTip(sun, "Adjust HQ brightness");
+        ToolTipService.SetToolTip(sun, "Adjust Winkdeck brightness");
         slider.ValueChanged += (_, e) =>
         {
             _prefs.Brightness = Math.Clamp((int)Math.Round(e.NewValue), 10, 100);

@@ -34,7 +34,7 @@ $form.Width = 250
 $form.Height = 100
 $form.TopMost = $true
 $env:HQ_TEST_FOREGROUND = $form.Handle.ToInt64().ToString()
-$app = Start-Process -FilePath "$test/HQ.exe" -ArgumentList '--smoke','--background-speech' -WorkingDirectory $folder -PassThru -WindowStyle Hidden
+$app = Start-Process -FilePath "$test/Winkdeck.exe" -ArgumentList '--smoke','--background-speech' -WorkingDirectory $folder -PassThru -WindowStyle Hidden
 try {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while (!$app.HasExited) {

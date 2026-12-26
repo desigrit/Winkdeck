@@ -26,7 +26,7 @@ internal sealed partial class MainWindow
         void CheckFocus()
         {
             if (GetForegroundWindow() != other || !AppWindow.IsVisible)
-                throw new Exception("HQ must be visible with the other window in front");
+                throw new Exception("Winkdeck must be visible with the other window in front");
         }
         CheckFocus();
         await press(_panels[0], "Listen");
@@ -197,6 +197,9 @@ internal sealed partial class MainWindow
                 Close();
                 return;
             }
+            if (Title != "Winkdeck" || Path.GetFileName(Environment.ProcessPath) != "Winkdeck.exe" ||
+                !File.Exists(Path.Combine(AppContext.BaseDirectory, "Winkdeck.ico")))
+                throw new Exception("Winkdeck executable, title or icon missing");
             await Capture("first-run");
             CheckHeaders();
             await Press(_panels[Layout.Azure], "Connect Azure");
@@ -208,9 +211,9 @@ internal sealed partial class MainWindow
             _charges = [new("mouse", "Mouse", 32), new("keyboard", "Keyboard", 75), new("head", "Headphones", 91)];
             var today = DateOnly.FromDateTime(DateTime.Now);
             var rng = new Random(33);
-            _builds = new(new("desigrit", ["desigrit/HQ"], Enumerable.Range(0, 365).Select(i =>
+            _builds = new(new("desigrit", ["desigrit/Winkdeck"], Enumerable.Range(0, 365).Select(i =>
                 new Contribution(today.AddDays(i - 364), rng.Next(4) == 0 ? 0 : rng.Next(1, 22))).ToArray()),
-                [new("desigrit/HQ",1,"Windows","main","in_progress",DateTimeOffset.Now),
+                [new("desigrit/Winkdeck",1,"Windows","main","in_progress",DateTimeOffset.Now),
                  new("desigrit/Sunno",2,"Release","main","success",DateTimeOffset.Now)], false);
             var utc = DateOnly.FromDateTime(DateTime.UtcNow);
             _allowance = new("desigrit", utc.AddDays(1 - utc.Day), 12, 5.4m);
@@ -567,7 +570,16 @@ internal sealed partial class MainWindow
                 await SystemChoice(2, name);
                 if (_prefs.MeterStyle != style) throw new Exception("System style " + style);
             }
-            await Capture("system-settings", 420);
+            var settingsShot = await Capture("system-settings", 520);
+            // Both gold features must render on the dark face in Settings.
+            int goldPixels = 0;
+            for (int y = 17; y < 73; y++)
+            for (int x = 26; x < 82; x++)
+            {
+                int i = 4 * (y * 1920 + x);
+                if (settingsShot[i + 2] > 225 && settingsShot[i + 1] > 160 && settingsShot[i] < 100) goldPixels++;
+            }
+            if (goldPixels < 135) throw new Exception($"Incomplete Winkdeck mark in Settings ({goldPixels})");
             HideSettings();
             if (_systemPreviews.Count != 0) throw new Exception("System preview leaked");
             var normalSample = _metrics.Latest!;
@@ -717,13 +729,13 @@ internal sealed partial class MainWindow
             _prefs.MeterStyle = MeterStyle.Classic;
             foreach (var tile in Tiles) tile.Preset(1);
             Relayout(false);
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             _brightnessSlider!.Value = 48;
             if (!_dimming || _prefs.Brightness != 48 || Math.Abs(_shadeLayer.Opacity - .52) > .005 ||
-                _shadeLayer.IsHitTestVisible) throw new Exception("HQ dimmer");
+                _shadeLayer.IsHitTestVisible) throw new Exception("Winkdeck dimmer");
             await Capture("dimmed");
             _brightnessSlider.Value = 100;
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             if (_dimming || _shadeLayer.Opacity != 0) throw new Exception("Dimmer restore");
             Layout.Resize(Tiles, 4, false, 345); Layout.Resize(Tiles, 4, true, Layout.MinHeight);
             _days = true; Relayout(false);
@@ -816,7 +828,7 @@ internal sealed partial class MainWindow
             await Capture("dark-listening");
             CheckHeaders();
             var fullStrip = _boxes[5];
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             if (_boxes[5].X + _boxes[5].Width >= Canvas.GetLeft(_brightnessButton!) ||
                 _plots.Any(plot => plot == null || plot.Width < 125)) throw new Exception("Meters overlap dimmer");
             await Capture("live-dimmer");
@@ -829,9 +841,9 @@ internal sealed partial class MainWindow
             }
             _prefs.MeterStyle = MeterStyle.Classic; MetersTile();
             _brightnessSlider!.Value = 10;
-            if (Math.Abs(_shadeLayer.Opacity - .90) > .005) throw new Exception("Minimum HQ brightness");
+            if (Math.Abs(_shadeLayer.Opacity - .90) > .005) throw new Exception("Minimum Winkdeck brightness");
             _brightnessSlider.Value = 100;
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             if (_boxes[5] != fullStrip) throw new Exception("Meter strip did not expand");
             _speech.Buffer.Apply(_speech.Buffer.Session, "status", 0, "Audio unavailable. Check the source.");
             SpeechChanged();
@@ -863,9 +875,9 @@ internal sealed partial class MainWindow
             _prefs.MeterSeconds = 86400;
             _prefs.MeterStyle = MeterStyle.Tide;
             MetersTile();
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             _brightnessSlider!.Value = 48;
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             _prefs.Save();
             for (int i = 0; i < 4; i++)
             {
@@ -886,7 +898,7 @@ internal sealed partial class MainWindow
             AppWindow.Hide();
             _tray.TestMenu(0);
             await Task.Delay(300);
-            if (!AppWindow.IsVisible) throw new Exception("Show HQ");
+            if (!AppWindow.IsVisible) throw new Exception("Show Winkdeck");
             _tray.TestMenu(1);
             await Task.Delay(350);
             if (_settings == null) throw new Exception("Tray settings");

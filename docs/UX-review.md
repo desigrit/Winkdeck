@@ -1,8 +1,8 @@
-# HQ at 1920 × 720
+# Winkdeck at 1920 × 720
 
 **Design review of 1.2.0 and changes for 1.3.0** · December 21, 2026
 
-The best moment in HQ is the first sentence. One touch gives speech most of the screen, leaves the room and playback controls within reach and moves the meters into the header. Protect that moment. The dashboard should be easy to read from the corner of the eye and easy to operate with one hand.
+The best moment in Winkdeck is the first sentence. One touch gives speech most of the screen, leaves the room and playback controls within reach and moves the meters into the header. Protect that moment. The dashboard should be easy to read from the corner of the eye and easy to operate with one hand.
 
 ## What to keep
 
@@ -63,5 +63,5 @@ Two independent reviews compared the native Windows captures, layout code, color
 
 - Can a user stop from every visible Stop button and see all words clear immediately?
 - Do four days and four hours fit at 345 × 244, 351 × 292, 551 × 244 and the balanced size?
-- Can a user reach the same order by drag, two taps and keyboard, then recover it after hiding a card or restarting HQ?
+- Can a user reach the same order by drag, two taps and keyboard, then recover it after hiding a card or restarting Winkdeck?
 - Does Listen remain the first target when the labels are too far away to read?

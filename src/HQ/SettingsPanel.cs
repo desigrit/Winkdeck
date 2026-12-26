@@ -1,4 +1,7 @@
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Hosting;
+using System.Numerics;
 
 namespace HQ;
 
@@ -90,7 +93,8 @@ internal sealed partial class MainWindow
         var panel = new Canvas { Background = Brush(Card) };
         _settings = _stage.At(panel, 0, 0, 780, 720);
         PlaceNotice();
-        panel.Label("Settings", 30, 13, 360, 65, 38, Ink, true);
+        SettingsMark(panel, open);
+        panel.Label("Winkdeck settings", 94, 13, 500, 65, 38, Ink, true);
         panel.At(Btn("Done", HideSettings, size: 23, bg: Ink, color: Bg), 615, 18, 132, 55);
         int left = 20;
         for (int i = 0; i < Pages.Length; i++)
@@ -121,6 +125,33 @@ internal sealed partial class MainWindow
             Animate(panel, "Opacity", 0, 1, 210);
         }
         else if (switched) Arrive(_options);
+    }
+
+    void SettingsMark(Canvas panel, bool opening)
+    {
+        var face = new Canvas { Width = 128, Height = 128 };
+        var source = new BitmapImage(new Uri("ms-appx:///Winkdeck-face.png"));
+        face.At(new Image { Source = source }, 0, 0, 128, 128);
+        var features = face.At(new Canvas
+        {
+            RenderTransform = new RotateTransform { CenterX = 64, CenterY = 64, Angle = -10 }
+        }, 0, 0, 128, 128);
+        var eye = features.At(Round(Accent, 8), 34, 46, 16, 36);
+        var mark = panel.At(new Viewbox { Child = face, IsHitTestVisible = false }, 26, 17, 56, 56);
+        if (!opening || !CardMotion) return;
+        mark.Loaded += (_, _) =>
+        {
+            Bounce(mark);
+            var visual = ElementCompositionPreview.GetElementVisual(eye);
+            visual.CenterPoint = new Vector3(8, 18, 0);
+            var wink = visual.Compositor.CreateVector3KeyFrameAnimation();
+            wink.InsertKeyFrame(0, Vector3.One);
+            wink.InsertKeyFrame(.5f, new Vector3(1.55f, .22f, 1));
+            wink.InsertKeyFrame(1, Vector3.One);
+            wink.DelayTime = TimeSpan.FromMilliseconds(185);
+            wink.Duration = TimeSpan.FromMilliseconds(266);
+            visual.StartAnimation("Scale", wink);
+        };
     }
 
     Canvas Row(double height = 62)
@@ -356,7 +387,7 @@ internal sealed partial class MainWindow
             vlc.Text = pass.Password.Length > 0 ? "VLC settings saved." : "VLC local controls disabled.";
         }, size: 21, bg: Ink, color: Bg), 521, 0, 180, 56);
         Hint("GitHub", true);
-        Hint("HQ uses your GitHub CLI sign-in. Leave this field empty to monitor your six most recently pushed repositories.");
+        Hint("Winkdeck uses your GitHub CLI sign-in. Leave this field empty to monitor your six most recently pushed repositories.");
         var git = Row();
         git.At(repo,0,0,500,56);
         var info = Hint("Use owner/repository to follow a single repository.");
@@ -489,7 +520,7 @@ internal sealed partial class MainWindow
             Save(); Relayout(false); Settings(4);
         }), 621, 0, 74, 64);
         Hint("Companion display", true);
-        Hint("Choose a display to fill its screen. HQ remembers your selection.");
+        Hint("Choose a display to fill its screen. Winkdeck remembers your selection.");
         int n = 1;
         foreach (var d in Displays())
         {
@@ -506,6 +537,6 @@ internal sealed partial class MainWindow
             HideSettings(); ToggleFull();
         }, "\uE740", 21), 0, 0, 277, 57);
         Hint("F11 toggles full screen. Escape closes Settings or leaves full screen.");
-        Row().At(Btn("Exit HQ", () => Close(), "\uE7E8", 21), 0, 0, 184, 56);
+        Row().At(Btn("Exit Winkdeck", () => Close(), "\uE7E8", 21), 0, 0, 236, 56);
     }
 }

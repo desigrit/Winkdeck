@@ -26,6 +26,7 @@ internal sealed partial class MainWindow
         var options = new InteractiveBrowserCredentialOptions
         {
             DisableAutomaticAuthentication = true,
+            // Keep the cache name stable for accounts connected before the rename.
             TokenCachePersistenceOptions = new() { Name = "HQ.Azure" },
             AuthenticationRecord = record
         };
@@ -176,7 +177,7 @@ internal sealed partial class MainWindow
                 HttpRequestException { StatusCode: HttpStatusCode.Forbidden }
                     => "Check Cost Management Reader access for this subscription.",
                 HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests }
-                    => "Azure is limiting requests. HQ will retry automatically.",
+                    => "Azure is limiting requests. Winkdeck will retry automatically.",
                 InvalidDataException => "Azure returned incompatible billing data.",
                 _ => "Couldn’t refresh Azure. Check your connection."
             };
@@ -249,7 +250,7 @@ internal sealed partial class MainWindow
             Row().At(option, 0, 0, 702, 56);
         }
         if (_subscriptions.Length > 0)
-            Hint("Daily costs are estimates before credits. If there’s no invoice, HQ shows last month’s cost.");
+            Hint("Daily costs are estimates before credits. If there’s no invoice, Winkdeck shows last month’s cost.");
         if (_searchedAzure || _azureError != null) DirectorySignIn();
     }
 
