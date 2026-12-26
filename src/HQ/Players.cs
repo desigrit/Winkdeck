@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using Windows.UI;
 
@@ -189,14 +190,34 @@ internal sealed partial class MainWindow
         var t = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, 3600000));
         return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
     }
-    async Task Artwork(Image image, byte[] bytes)
+    static async Task<SoftwareBitmap> DecodeArtwork(byte[] bytes)
+    {
+        using var file = new InMemoryRandomAccessStream();
+        using var writer = new DataWriter(file);
+        writer.WriteBytes(bytes); await writer.StoreAsync(); writer.DetachStream(); file.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(file);
+        // UniformToFill crops to the shorter side. Retain enough detail for
+        // the largest cover (172 DIPs) even after moving to a larger display.
+        // Bound panoramas too, and never enlarge a small source at decode.
+        double w = decoder.PixelWidth, h = decoder.PixelHeight;
+        double scale = Math.Min(1, Math.Min(512 / Math.Min(w, h), 1024 / Math.Max(w, h)));
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = (uint)Math.Max(1, Math.Round(w * scale)),
+            ScaledHeight = (uint)Math.Max(1, Math.Round(h * scale)),
+            InterpolationMode = BitmapInterpolationMode.Fant
+        };
+        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            transform, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+    }
+    static async Task Artwork(Image image, byte[] bytes)
     {
         try
         {
-            using var file = new InMemoryRandomAccessStream();
-            using var writer = new DataWriter(file);
-            writer.WriteBytes(bytes); await writer.StoreAsync(); writer.DetachStream(); file.Seek(0);
-            var bmp = new BitmapImage { DecodePixelWidth = 256 }; await bmp.SetSourceAsync(file); image.Source = bmp;
+            using var pixels = await DecodeArtwork(bytes);
+            var source = new SoftwareBitmapSource();
+            await source.SetBitmapAsync(pixels);
+            image.Source = source;
         }
         catch { image.Show(false); }
     }

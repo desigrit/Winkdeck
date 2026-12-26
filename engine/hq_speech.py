@@ -11,7 +11,7 @@ out, sys.stdout = sys.stdout, sys.stderr
 from hq_gpu import acceleration_cache
 
 # Sunno registers CUDA when its server package is first imported. Resolve the
-# device there too, then return to HQ's private data folder before any writes.
+# device there too, then return to Winkdeck's private data folder before any writes.
 with acceleration_cache(ROOT / "server" / "cuda_manifest.json"):
     from server import cuda_setup, hardware
     DEVICE = hardware.resolve_device()

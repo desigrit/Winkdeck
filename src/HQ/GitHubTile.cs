@@ -175,7 +175,7 @@ internal sealed partial class MainWindow
             AppWindow.IsVisible && _githubError == null;
         if (animate && (data.Runs.Any(run => run.Building) || finished != null))
         {
-            _branchFlow ??= new BranchFlow(_gitLayers, StopBranchFlow);
+            _branchFlow ??= new BranchFlow(_gitLayers, CardSurface(), StopBranchFlow);
             int index = finished == null ? 0 : Array.IndexOf(data.Runs, finished);
             _branchFlow.Update(b, rows, rowH, Dark, finished, index < rows ? index : 0);
         }

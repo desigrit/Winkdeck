@@ -9,7 +9,7 @@ namespace HQ;
 // current fade without restarting the two lights travelling around the card.
 internal sealed class PowerEdge : IDisposable
 {
-    readonly CanvasControl _surface = new() { IsHitTestVisible = false };
+    readonly CanvasControl _surface;
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly Grid _host;
     readonly Action<PowerTone> _tint;
@@ -22,8 +22,9 @@ internal sealed class PowerEdge : IDisposable
     public int Frames { get; private set; }
     public bool Moving { get; private set; }
 
-    public PowerEdge(Grid host, Action<PowerTone> tint, Action finished)
+    public PowerEdge(Grid host, CanvasControl surface, Action<PowerTone> tint, Action finished)
     {
+        _surface = surface;
         _host = host; _tint = tint; _finished = finished;
         _surface.CreateResources += CreateResources;
         _surface.Draw += Draw;

@@ -35,8 +35,8 @@ internal sealed class TrayIcon : IDisposable
         _data = new IconData
         {
             Size = (uint)Marshal.SizeOf<IconData>(), Window = _hwnd, Id = 1,
-            Flags = 0x01 | 0x02 | 0x04 | 0x80, Callback = Message, Tip = "HQ",
-            Icon = LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "HQ.ico"), 1,
+            Flags = 0x01 | 0x02 | 0x04 | 0x80, Callback = Message, Tip = "Winkdeck",
+            Icon = LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Winkdeck.ico"), 1,
                 GetSystemMetrics(49), GetSystemMetrics(50), 0x10), Version = 4
         };
         if (_data.Icon != 0 && SetWindowSubclass(_hwnd, _callback, SubclassId, 0))
@@ -82,10 +82,10 @@ internal sealed class TrayIcon : IDisposable
     {
         nint menu = CreatePopupMenu();
         if (menu == 0) return 0;
-        AppendMenuW(menu, 0, ShowCommand, "Show HQ");
+        AppendMenuW(menu, 0, ShowCommand, "Show Winkdeck");
         AppendMenuW(menu, 0, SettingsCommand, "Settings");
         AppendMenuW(menu, 0x800, 0, null);
-        AppendMenuW(menu, 0, ExitCommand, "Exit HQ");
+        AppendMenuW(menu, 0, ExitCommand, "Exit Winkdeck");
         return menu;
     }
 
@@ -125,7 +125,7 @@ internal sealed class TrayIcon : IDisposable
         if (_data.Icon != 0) DestroyIcon(_data.Icon);
     }
 
-    // The hosted test sends the Explorer restart message to HQ alone.
+    // The hosted test sends the Explorer restart message to Winkdeck alone.
     internal void TestRestart()
     {
         if (!App.Testing) throw new InvalidOperationException();

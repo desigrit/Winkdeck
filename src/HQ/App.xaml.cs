@@ -1,3 +1,4 @@
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Windowing;
 using Windows.Graphics;
 
@@ -62,8 +63,8 @@ internal sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "HQ";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "HQ.ico"));
+        Title = "Winkdeck";
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Winkdeck.ico"));
         AppWindow.IsShownInSwitchers = false;
         _speech = new Speech(Post);
         _speech.Changed += SpeechChanged; _speech.Failed += Notice;
@@ -124,6 +125,31 @@ internal sealed partial class MainWindow : Window
             _closed = true; _tray.Dispose(); _clock.Stop(); _life.Cancel(); _speech.Dispose(); StopServices();
         };
         if (App.Testing) AppWindow.ResizeClient(new SizeInt32(1920, 720));
+    }
+
+    // Win2D already accounts for monitor DPI. The Viewbox applies a second
+    // scale after drawing, so give the surface enough pixels for that zoom.
+    // Keep the stage coordinates and touch targets in their original units.
+    CanvasControl CardSurface()
+    {
+        var surface = new CanvasControl { IsHitTestVisible = false };
+        void MatchZoom()
+        {
+            double zoom = _screen.Stretch == Stretch.None ? 1 :
+                Math.Min(_screen.ActualWidth / _stage.Width, _screen.ActualHeight / _stage.Height);
+            // Round up in quarter steps to avoid reallocating textures on
+            // every pixel of a window resize and keep thin text well sampled.
+            float scale = (float)Math.Max(1, Math.Ceiling(zoom * 4) / 4);
+            if (surface.DpiScale != scale) surface.DpiScale = scale;
+        }
+        void Resize(object sender, SizeChangedEventArgs args) => MatchZoom();
+        surface.Loaded += (_, _) =>
+        {
+            MatchZoom();
+            _screen.SizeChanged += Resize;
+        };
+        surface.Unloaded += (_, _) => _screen.SizeChanged -= Resize;
+        return surface;
     }
 
     bool CardMotion => Motion && (App.Testing || _systemUi.AnimationsEnabled);

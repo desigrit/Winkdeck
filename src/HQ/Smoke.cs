@@ -1,3 +1,4 @@
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -25,7 +26,7 @@ internal sealed partial class MainWindow
         void CheckFocus()
         {
             if (GetForegroundWindow() != other || !AppWindow.IsVisible)
-                throw new Exception("HQ must be visible with the other window in front");
+                throw new Exception("Winkdeck must be visible with the other window in front");
         }
         CheckFocus();
         await press(_panels[0], "Listen");
@@ -109,21 +110,70 @@ internal sealed partial class MainWindow
                 }
             }
 
-            async Task<byte[]> Capture(string name, int delay = 720)
+            Task<byte[]> Capture(string name, int delay = 720) => CaptureAt(_stage, name, 1920, 720, delay);
+            async Task<byte[]> CaptureAt(UIElement target, string name, int width, int height, int delay)
             {
                 await Task.Delay(delay);
                 var bmp = new RenderTargetBitmap();
-                await bmp.RenderAsync(_stage, 1920, 720);
+                await bmp.RenderAsync(target, width, height);
                 var data = await bmp.GetPixelsAsync();
                 using var reader = DataReader.FromBuffer(data);
                 var bytes = new byte[data.Length]; reader.ReadBytes(bytes);
-                if (bmp.PixelWidth < 800 || bytes.All(v => v == 0)) throw new InvalidDataException("Empty dashboard");
+                if (bmp.PixelWidth != width || bmp.PixelHeight != height || bytes.All(v => v == 0))
+                    throw new InvalidDataException($"Invalid capture {name}, got {bmp.PixelWidth} x {bmp.PixelHeight}");
                 using var stream = File.Create(name + ".png");
                 using var ras = stream.AsRandomAccessStream();
                 var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ras);
                 encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)bmp.PixelWidth, (uint)bmp.PixelHeight, 96, 96, bytes);
                 await encoder.FlushAsync();
                 return bytes;
+            }
+
+            async Task CheckResolution()
+            {
+                void CheckScale(float expected)
+                {
+                    foreach (var host in new Panel[] { _panels[5], _powerLayers, _gitLayers })
+                    {
+                        var surface = host.Children.OfType<CanvasControl>().Single();
+                        double actual = surface.Dpi / (96 * _root.XamlRoot.RasterizationScale);
+                        if (Math.Abs(actual - expected) > .001 || surface.IsHitTestVisible)
+                            throw new Exception($"Expected drawing scale {expected}, got {actual}");
+                    }
+                }
+                CheckScale(1);
+                _screen.Stretch = Stretch.Uniform;
+                _screen.Width = 3440; _screen.Height = 1440;
+                await CaptureAt(_stage, "tide-native", 3440, 1290, 420);
+                CheckScale(2);
+                // Same layout, text and output size. Only the resolution of the
+                // drawing surface changes for the comparison with the old view.
+                var b = _boxes[5];
+                int w = (int)Math.Round(b.Width * 3440d / 1920), h = (int)Math.Round(b.Height * 3440d / 1920);
+                await CaptureAt(_frames[5], "system-after", w, h, 0);
+                _panels[5].Children.OfType<CanvasControl>().Single().DpiScale = 1;
+                await CaptureAt(_frames[5], "system-before", w, h, 320);
+                _screen.Height = 900;
+                await Task.Delay(240);
+                CheckScale(1.25f);
+                MetersTile();
+                await Task.Delay(240);
+                CheckScale(1.25f);
+                _screen.Width = 1280; _screen.Height = 480;
+                await Task.Delay(240);
+                CheckScale(1);
+                _screen.Stretch = Stretch.None;
+                _screen.Width = _screen.Height = double.NaN;
+                await Task.Delay(200);
+                CheckScale(1);
+
+                byte[] wide = await File.ReadAllBytesAsync("first-run.png");
+                using var pixels = await DecodeArtwork(wide);
+                if (pixels.PixelWidth != 1024 || pixels.PixelHeight != 384)
+                    throw new Exception($"Unexpected cover size {pixels.PixelWidth} x {pixels.PixelHeight}");
+                var cover = new Image();
+                await Artwork(cover, wide);
+                if (cover.Source is not SoftwareBitmapSource) throw new Exception("Could not display media artwork");
             }
             if (VerifyBackgroundSpeech)
             {
@@ -147,6 +197,9 @@ internal sealed partial class MainWindow
                 Close();
                 return;
             }
+            if (Title != "Winkdeck" || Path.GetFileName(Environment.ProcessPath) != "Winkdeck.exe" ||
+                !File.Exists(Path.Combine(AppContext.BaseDirectory, "Winkdeck.ico")))
+                throw new Exception("Winkdeck executable, title or icon missing");
             await Capture("first-run");
             CheckHeaders();
             await Press(_panels[Layout.Azure], "Connect Azure");
@@ -158,9 +211,9 @@ internal sealed partial class MainWindow
             _charges = [new("mouse", "Mouse", 32), new("keyboard", "Keyboard", 75), new("head", "Headphones", 91)];
             var today = DateOnly.FromDateTime(DateTime.Now);
             var rng = new Random(33);
-            _builds = new(new("desigrit", ["desigrit/HQ"], Enumerable.Range(0, 365).Select(i =>
+            _builds = new(new("desigrit", ["desigrit/Winkdeck"], Enumerable.Range(0, 365).Select(i =>
                 new Contribution(today.AddDays(i - 364), rng.Next(4) == 0 ? 0 : rng.Next(1, 22))).ToArray()),
-                [new("desigrit/HQ",1,"Windows","main","in_progress",DateTimeOffset.Now),
+                [new("desigrit/Winkdeck",1,"Windows","main","in_progress",DateTimeOffset.Now),
                  new("desigrit/Sunno",2,"Release","main","success",DateTimeOffset.Now)], false);
             var utc = DateOnly.FromDateTime(DateTime.UtcNow);
             _allowance = new("desigrit", utc.AddDays(1 - utc.Day), 12, 5.4m);
@@ -517,7 +570,16 @@ internal sealed partial class MainWindow
                 await SystemChoice(2, name);
                 if (_prefs.MeterStyle != style) throw new Exception("System style " + style);
             }
-            await Capture("system-settings", 420);
+            var settingsShot = await Capture("system-settings", 520);
+            // Both gold features must render on the dark face in Settings.
+            int goldPixels = 0;
+            for (int y = 17; y < 73; y++)
+            for (int x = 26; x < 82; x++)
+            {
+                int i = 4 * (y * 1920 + x);
+                if (settingsShot[i + 2] > 225 && settingsShot[i + 1] > 160 && settingsShot[i] < 100) goldPixels++;
+            }
+            if (goldPixels < 135) throw new Exception($"Incomplete Winkdeck mark in Settings ({goldPixels})");
             HideSettings();
             if (_systemPreviews.Count != 0) throw new Exception("System preview leaked");
             var normalSample = _metrics.Latest!;
@@ -528,6 +590,7 @@ internal sealed partial class MainWindow
                 await Capture("system-" + style, 350);
                 if (_systemFace is not { Frames: > 0 }) throw new Exception("System view did not draw " + style);
                 CheckHeaders();
+                if (style == MeterStyle.Tide) await CheckResolution();
                 Sample(new(94, 98, 43.2, 1337, 300, "demo") { At = normalSample.At });
                 if (style == MeterStyle.Tide)
                 {
@@ -666,13 +729,13 @@ internal sealed partial class MainWindow
             _prefs.MeterStyle = MeterStyle.Classic;
             foreach (var tile in Tiles) tile.Preset(1);
             Relayout(false);
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             _brightnessSlider!.Value = 48;
             if (!_dimming || _prefs.Brightness != 48 || Math.Abs(_shadeLayer.Opacity - .52) > .005 ||
-                _shadeLayer.IsHitTestVisible) throw new Exception("HQ dimmer");
+                _shadeLayer.IsHitTestVisible) throw new Exception("Winkdeck dimmer");
             await Capture("dimmed");
             _brightnessSlider.Value = 100;
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             if (_dimming || _shadeLayer.Opacity != 0) throw new Exception("Dimmer restore");
             Layout.Resize(Tiles, 4, false, 345); Layout.Resize(Tiles, 4, true, Layout.MinHeight);
             _days = true; Relayout(false);
@@ -765,7 +828,7 @@ internal sealed partial class MainWindow
             await Capture("dark-listening");
             CheckHeaders();
             var fullStrip = _boxes[5];
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             if (_boxes[5].X + _boxes[5].Width >= Canvas.GetLeft(_brightnessButton!) ||
                 _plots.Any(plot => plot == null || plot.Width < 125)) throw new Exception("Meters overlap dimmer");
             await Capture("live-dimmer");
@@ -778,9 +841,9 @@ internal sealed partial class MainWindow
             }
             _prefs.MeterStyle = MeterStyle.Classic; MetersTile();
             _brightnessSlider!.Value = 10;
-            if (Math.Abs(_shadeLayer.Opacity - .90) > .005) throw new Exception("Minimum HQ brightness");
+            if (Math.Abs(_shadeLayer.Opacity - .90) > .005) throw new Exception("Minimum Winkdeck brightness");
             _brightnessSlider.Value = 100;
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             if (_boxes[5] != fullStrip) throw new Exception("Meter strip did not expand");
             _speech.Buffer.Apply(_speech.Buffer.Session, "status", 0, "Audio unavailable. Check the source.");
             SpeechChanged();
@@ -812,9 +875,9 @@ internal sealed partial class MainWindow
             _prefs.MeterSeconds = 86400;
             _prefs.MeterStyle = MeterStyle.Tide;
             MetersTile();
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             _brightnessSlider!.Value = 48;
-            await Press(_bar, "Dim HQ");
+            await Press(_bar, "Dim Winkdeck");
             _prefs.Save();
             for (int i = 0; i < 4; i++)
             {
@@ -835,7 +898,7 @@ internal sealed partial class MainWindow
             AppWindow.Hide();
             _tray.TestMenu(0);
             await Task.Delay(300);
-            if (!AppWindow.IsVisible) throw new Exception("Show HQ");
+            if (!AppWindow.IsVisible) throw new Exception("Show Winkdeck");
             _tray.TestMenu(1);
             await Task.Delay(350);
             if (_settings == null) throw new Exception("Tray settings");

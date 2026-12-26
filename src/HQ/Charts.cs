@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
         if (!_compact) SystemHeading(c, b.Width);
         if (_prefs.MeterStyle != MeterStyle.Classic)
         {
-            _systemFace = new(c, _prefs.MeterStyle, _compact, _prefs.Meters);
+            _systemFace = new(c, CardSurface(), _prefs.MeterStyle, _compact, _prefs.Meters);
             _systemFace.AllowMotion(SystemMotion);
         }
         else if (_compact) MeterStrip(c, b, _prefs.Meters, _plots, _numbers, out _rateUnit);
@@ -230,7 +230,7 @@ internal sealed partial class MainWindow
         }
         else
         {
-            var preview = new SystemFace(host, style, compact, _prefs.Meters);
+            var preview = new SystemFace(host, CardSurface(), style, compact, _prefs.Meters);
             _systemPreviews.Add(preview);
             preview.Update(visible, _prefs.MeterSeconds, false);
         }
@@ -473,7 +473,7 @@ internal sealed partial class MainWindow
             return;
         }
         var marker = new Vector2((float)(Canvas.GetLeft(graph)+end.X), (float)(Canvas.GetTop(graph)+end.Y));
-        _powerEdge ??= new PowerEdge(_powerLayers, tone => _powerInk?.Apply(tone), StopPowerEdge);
+        _powerEdge ??= new PowerEdge(_powerLayers, CardSurface(), tone => _powerInk?.Apply(tone), StopPowerEdge);
         _powerEdge.Update(_boxes[Layout.Shelly], marker, latest.Watts, animate);
     }
 }

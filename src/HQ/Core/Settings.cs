@@ -45,7 +45,15 @@ public sealed class Preferences
 
     public bool CanUseModel(string id) => ApprovedModels.Contains(id) || (id == "base" && ModelApproved);
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HQ");
+    public static string Folder { get; } = ProfileFolder(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    internal static string ProfileFolder(string local)
+    {
+        // Reuse the old profile in place, including encrypted keys and downloaded models.
+        string current = Path.Combine(local, "Winkdeck"), previous = Path.Combine(local, "HQ");
+        if (File.Exists(Path.Combine(current, "settings.json"))) return current;
+        return File.Exists(Path.Combine(previous, "settings.json")) || Directory.Exists(Path.Combine(previous, "Speech"))
+            ? previous : current;
+    }
     private static string FileName => Path.Combine(Folder, "settings.json");
     public static Preferences Read()
     {
@@ -80,6 +88,8 @@ public sealed class Preferences
         p.AzureAccount ??= "";
         if (p.AzureAccount.Length == 0) p.AzureSubscription = p.AzureTenant = Guid.Empty;
         p.GitHubRepo ??= "";
+        if (p.GitHubRepo.Equals("desigrit/HQ", StringComparison.OrdinalIgnoreCase))
+            p.GitHubRepo = "desigrit/Winkdeck";
         if (!MeterRanges.Seconds.Contains(p.MeterSeconds)) p.MeterSeconds = MeterRanges.Seconds[0];
         if (!Enum.IsDefined(p.MeterStyle)) p.MeterStyle = MeterStyle.Classic;
         p.ApprovedModels ??= [];

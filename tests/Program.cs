@@ -11,7 +11,7 @@ if (args.Contains("--speech-lifetime"))
 if (args.Contains("--github-read"))
 {
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-    var result = await new GitHub().Read("desigrit/HQ", timeout.Token);
+    var result = await new GitHub().Read("desigrit/Winkdeck", timeout.Token);
     if (result.User.Calendar.Length < 350 || result.Runs.Length == 0 || result.Partial)
         throw new InvalidDataException("Incomplete GitHub data");
     Console.WriteLine($"Verified {result.User.Calendar.Length} calendar days and {result.Runs.Length} build results.");
@@ -69,7 +69,10 @@ var charges = Peripherals.Unique([new("mouse","Mouse",82),new("head","Headset",1
 Assert(charges.Length==2 && charges[0].Level==17, "deduplicate and sort charges");
 const string renderId = "{0.0.0.00000000}.{e0000000-abcd-4000-8000-123456789abc}";
 Assert(Peripherals.EndpointId(@"\\?\SWD#MMDEVAPI#"+renderId+"#other")==renderId, "playback ID extraction");
-Assert(GitHub.Valid("desigrit/HQ") && !GitHub.Valid("../example") && !GitHub.Valid("owner/..")
+Assert(Preferences.Normalize(new() { GitHubRepo = "desigrit/hq" }).GitHubRepo == "desigrit/Winkdeck"
+    && Preferences.Normalize(new() { GitHubRepo = "another/HQ" }).GitHubRepo == "another/HQ"
+    && Preferences.Normalize(new()).GitHubRepo == "", "upgrade the original repository pin only");
+Assert(GitHub.Valid("desigrit/Winkdeck") && !GitHub.Valid("../example") && !GitHub.Valid("owner/..")
     && !GitHub.Valid("owner/repo?bad=true") && !GitHub.Valid("o/r/p"), "repository input");
 var account=GitHub.ParseAccount("""{"data":{"viewer":{"login":"dev","repositories":{"nodes":[{"nameWithOwner":"dev/HQ"}]},"contributionsCollection":{"contributionCalendar":{"weeks":[{"contributionDays":[{"date":"2026-12-21","contributionCount":11}]}]}}}}}""");
 Assert(account.Calendar.Single().Count == 11 && account.Repositories.Single()=="dev/HQ", "GitHub contribution calendar");
@@ -431,6 +434,16 @@ await AzureBillingTests.Verify(Assert);
 Console.WriteLine($"Passed {checks} checks, including {(1 << Layout.Count) * 100:N0} layout combinations.");
 if (args.Contains("--ci-sensors") && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
 {
+    var profile = Directory.CreateTempSubdirectory("winkdeck-test-");
+    string previous = Path.Combine(profile.FullName, "HQ"), current = Path.Combine(profile.FullName, "Winkdeck");
+    Assert(Preferences.ProfileFolder(profile.FullName) == current, "new installations use Winkdeck");
+    Directory.CreateDirectory(previous);
+    File.WriteAllText(Path.Combine(previous, "settings.json"), "{}");
+    Assert(Preferences.ProfileFolder(profile.FullName) == previous, "existing users keep their settings");
+    Directory.CreateDirectory(current);
+    File.WriteAllText(Path.Combine(current, "settings.json"), "{}");
+    Assert(Preferences.ProfileFolder(profile.FullName) == current, "prefer a saved Winkdeck profile");
+    profile.Delete(true);
     string secret = Guid.NewGuid().ToString("N");
     string saved = Preferences.Protect(secret);
     Assert(saved != secret && Preferences.Reveal(saved) == secret, "Windows credential protection");

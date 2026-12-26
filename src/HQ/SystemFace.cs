@@ -15,7 +15,7 @@ namespace HQ;
 internal sealed partial class SystemFace : IDisposable
 {
     public static readonly Metrics Unavailable = new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN, "");
-    readonly CanvasControl _surface = new() { IsHitTestVisible = false };
+    readonly CanvasControl _surface;
     readonly MeterStyle _style;
     readonly bool _compact, _network;
     readonly int[] _compute;
@@ -35,8 +35,9 @@ internal sealed partial class SystemFace : IDisposable
     public int Frames { get; private set; }
     public bool Moving => _moving;
 
-    public SystemFace(Canvas host, MeterStyle style, bool compact, bool[] meters)
+    public SystemFace(Canvas host, CanvasControl surface, MeterStyle style, bool compact, bool[] meters)
     {
+        _surface = surface;
         _style = style;
         _compact = compact;
         _network = meters[2];

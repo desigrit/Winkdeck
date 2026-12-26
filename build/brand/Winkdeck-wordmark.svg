@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 357 64" width="714" height="128" role="img" aria-label="Winkdeck">
+  <g stroke="currentColor" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <path d="M6 10 20 55 35 12 50 55 64 10M80 24V55M98 24V55M98 38Q99 22.5 114 22.5C123 22.5 128 28 128 37V55"/>
+    <path d="M146 7V55M148 42 170 24M158 35 173 55"/>
+    <path d="M215 7V55M215 39.5C215 30 208 22.5 199 22.5S183 30 183 39.5 190 56.5 199 56.5 215 49 215 39.5Z"/>
+    <path d="M232 38.5H263C263 29 257 22 247.5 22S231 29.5 231 39.5C231 50 238 57 248.5 57Q256 57 261 53" stroke-width="9"/>
+    <path d="M306 28Q302 22.5 294 22.5C284 22.5 277 30 277 39.5S284 56.5 294 56.5Q302 56.5 307 51"/>
+    <path d="M323 7V55M325 42 347 24M335 35 350 55"/>
+  </g>
+  <rect x="74" y="3" width="12" height="12" rx="4" fill="#53D4BE" transform="rotate(-10 80 9)"/>
+</svg>
