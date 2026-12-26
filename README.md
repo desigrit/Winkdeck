@@ -1,7 +1,7 @@
 <h1 align="center"><img src="https://raw.githubusercontent.com/desigrit/Winkdeck/main/docs/media/winkdeck.svg?v=899bf357af" width="320" alt="Winkdeck"></h1>
 
 <p align="center">
-  <strong>A little control panel for the 10-inch screen on my desk.</strong>
+  <strong>A control panel for a 10-inch r-pi desk screen.</strong>
 </p>
 
 <p align="center">
