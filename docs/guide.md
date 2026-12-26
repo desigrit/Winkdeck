@@ -81,6 +81,8 @@ In **Settings > Weather**, search for a city or postal code and select the corre
 
 In **Settings > System**, choose the meters you want to see and preview how they fit above live captions. One style applies to the card and the top bar.
 
+![Winkdeck settings with Tide selected and a live preview of the System card](media/system-settings.png)
+
 | Style | What to look for |
 | --- | --- |
 | Classic | CPU, GPU and a dashed VRAM trace share a timeline. Download and upload have a separate graph. This is the default. |
