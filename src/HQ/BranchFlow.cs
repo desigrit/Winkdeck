@@ -8,7 +8,7 @@ namespace HQ;
 // the phase of the branches and the border untouched.
 internal sealed class BranchFlow : IDisposable
 {
-    readonly CanvasControl _surface = new() { IsHitTestVisible = false };
+    readonly CanvasControl _surface;
     readonly Grid _host;
     readonly Action _onDone;
     readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -21,8 +21,9 @@ internal sealed class BranchFlow : IDisposable
     public int Frames { get; private set; }
     public bool Finishing => _result != null;
 
-    public BranchFlow(Grid host, Action onDone)
+    public BranchFlow(Grid host, CanvasControl surface, Action onDone)
     {
+        _surface = surface;
         _host = host; _onDone = onDone;
         _surface.CreateResources += CreateResources;
         _surface.Draw += Draw;

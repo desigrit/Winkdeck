@@ -1,3 +1,4 @@
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -109,11 +110,12 @@ internal sealed partial class MainWindow
                 }
             }
 
-            async Task<byte[]> Capture(string name, int delay = 720)
+            Task<byte[]> Capture(string name, int delay = 720) => CaptureStage(name, 1920, 720, delay);
+            async Task<byte[]> CaptureStage(string name, int width, int height, int delay)
             {
                 await Task.Delay(delay);
                 var bmp = new RenderTargetBitmap();
-                await bmp.RenderAsync(_stage, 1920, 720);
+                await bmp.RenderAsync(_stage, width, height);
                 var data = await bmp.GetPixelsAsync();
                 using var reader = DataReader.FromBuffer(data);
                 var bytes = new byte[data.Length]; reader.ReadBytes(bytes);
@@ -124,6 +126,46 @@ internal sealed partial class MainWindow
                 encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)bmp.PixelWidth, (uint)bmp.PixelHeight, 96, 96, bytes);
                 await encoder.FlushAsync();
                 return bytes;
+            }
+
+            async Task CheckResolution()
+            {
+                void CheckScale(float expected)
+                {
+                    foreach (var host in new Panel[] { _panels[5], _powerLayers, _gitLayers })
+                    {
+                        var surface = host.Children.OfType<CanvasControl>().Single();
+                        double actual = surface.Dpi / (96 * _root.XamlRoot.RasterizationScale);
+                        if (Math.Abs(actual - expected) > .001 || surface.IsHitTestVisible)
+                            throw new Exception($"Expected drawing scale {expected}, got {actual}");
+                    }
+                }
+                // Use the same content at the same output size, first stretched
+                // from a 1x surface and then with the production Viewbox zoom.
+                CheckScale(1);
+                await CaptureStage("tide-stretched", 3440, 1290, 0);
+                _screen.Stretch = Stretch.Uniform;
+                _screen.Width = 3440; _screen.Height = 1440;
+                await CaptureStage("tide-native", 3440, 1290, 420);
+                CheckScale(3440f / 1920);
+                _screen.Height = 900;
+                await Task.Delay(240);
+                CheckScale(1.25f);
+                MetersTile();
+                await Task.Delay(240);
+                CheckScale(1.25f);
+                _screen.Width = 1280; _screen.Height = 480;
+                await Task.Delay(240);
+                CheckScale(1);
+                _screen.Stretch = Stretch.None;
+                _screen.Width = _screen.Height = double.NaN;
+                await Task.Delay(200);
+                CheckScale(1);
+
+                var cover = new Image();
+                await Artwork(cover, await File.ReadAllBytesAsync("first-run.png"));
+                if (cover.Source is not BitmapImage { PixelWidth: 1024, PixelHeight: 384 })
+                    throw new Exception("Wide media cover lost detail or exceeded the decode limit");
             }
             if (VerifyBackgroundSpeech)
             {
@@ -528,6 +570,7 @@ internal sealed partial class MainWindow
                 await Capture("system-" + style, 350);
                 if (_systemFace is not { Frames: > 0 }) throw new Exception("System view did not draw " + style);
                 CheckHeaders();
+                if (style == MeterStyle.Tide) await CheckResolution();
                 Sample(new(94, 98, 43.2, 1337, 300, "demo") { At = normalSample.At });
                 if (style == MeterStyle.Tide)
                 {
