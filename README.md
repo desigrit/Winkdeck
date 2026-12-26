@@ -1,7 +1,7 @@
 <h1 align="center"><img src="https://raw.githubusercontent.com/desigrit/Winkdeck/main/docs/media/winkdeck.svg?v=899bf357af" width="320" alt="Winkdeck"></h1>
 
 <p align="center">
-  <strong>A control panel for a 10-inch r-pi desk screen.</strong>
+  <strong>A control panel for a 10-inch r-pi desk screen. Trying my hand at finessing with different animation styles using Lottie and some native WinUI animations.</strong>
 </p>
 
 <p align="center">
