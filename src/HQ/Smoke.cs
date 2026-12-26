@@ -110,16 +110,17 @@ internal sealed partial class MainWindow
                 }
             }
 
-            Task<byte[]> Capture(string name, int delay = 720) => CaptureStage(name, 1920, 720, delay);
-            async Task<byte[]> CaptureStage(string name, int width, int height, int delay)
+            Task<byte[]> Capture(string name, int delay = 720) => CaptureAt(_stage, name, 1920, 720, delay);
+            async Task<byte[]> CaptureAt(UIElement target, string name, int width, int height, int delay)
             {
                 await Task.Delay(delay);
                 var bmp = new RenderTargetBitmap();
-                await bmp.RenderAsync(_stage, width, height);
+                await bmp.RenderAsync(target, width, height);
                 var data = await bmp.GetPixelsAsync();
                 using var reader = DataReader.FromBuffer(data);
                 var bytes = new byte[data.Length]; reader.ReadBytes(bytes);
-                if (bmp.PixelWidth < 800 || bytes.All(v => v == 0)) throw new InvalidDataException("Empty dashboard");
+                if (bmp.PixelWidth != width || bmp.PixelHeight != height || bytes.All(v => v == 0))
+                    throw new InvalidDataException($"Invalid capture {name}, got {bmp.PixelWidth} x {bmp.PixelHeight}");
                 using var stream = File.Create(name + ".png");
                 using var ras = stream.AsRandomAccessStream();
                 var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ras);
@@ -140,14 +141,18 @@ internal sealed partial class MainWindow
                             throw new Exception($"Expected drawing scale {expected}, got {actual}");
                     }
                 }
-                // Use the same content at the same output size, first stretched
-                // from a 1x surface and then with the production Viewbox zoom.
                 CheckScale(1);
-                await CaptureStage("tide-stretched", 3440, 1290, 0);
                 _screen.Stretch = Stretch.Uniform;
                 _screen.Width = 3440; _screen.Height = 1440;
-                await CaptureStage("tide-native", 3440, 1290, 420);
-                CheckScale(3440f / 1920);
+                await CaptureAt(_stage, "tide-native", 3440, 1290, 420);
+                CheckScale(2);
+                // Same layout, text and output size. Only the resolution of the
+                // drawing surface changes for the comparison with the old view.
+                var b = _boxes[5];
+                int w = (int)Math.Round(b.Width * 3440d / 1920), h = (int)Math.Round(b.Height * 3440d / 1920);
+                await CaptureAt(_frames[5], "system-after", w, h, 0);
+                _panels[5].Children.OfType<CanvasControl>().Single().DpiScale = 1;
+                await CaptureAt(_frames[5], "system-before", w, h, 320);
                 _screen.Height = 900;
                 await Task.Delay(240);
                 CheckScale(1.25f);
@@ -162,10 +167,13 @@ internal sealed partial class MainWindow
                 await Task.Delay(200);
                 CheckScale(1);
 
+                byte[] wide = await File.ReadAllBytesAsync("first-run.png");
+                using var pixels = await DecodeArtwork(wide);
+                if (pixels.PixelWidth != 1024 || pixels.PixelHeight != 384)
+                    throw new Exception($"Unexpected cover size {pixels.PixelWidth} x {pixels.PixelHeight}");
                 var cover = new Image();
-                await Artwork(cover, await File.ReadAllBytesAsync("first-run.png"));
-                if (cover.Source is not BitmapImage { PixelWidth: 1024, PixelHeight: 384 })
-                    throw new Exception("Wide media cover lost detail or exceeded the decode limit");
+                await Artwork(cover, wide);
+                if (cover.Source is not SoftwareBitmapSource) throw new Exception("Could not display media artwork");
             }
             if (VerifyBackgroundSpeech)
             {

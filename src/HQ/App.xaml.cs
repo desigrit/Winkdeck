@@ -137,7 +137,9 @@ internal sealed partial class MainWindow : Window
         {
             double zoom = _screen.Stretch == Stretch.None ? 1 :
                 Math.Min(_screen.ActualWidth / _stage.Width, _screen.ActualHeight / _stage.Height);
-            float scale = (float)Math.Max(1, zoom);
+            // Round up in quarter steps to avoid reallocating textures on
+            // every pixel of a window resize and keep thin text well sampled.
+            float scale = (float)Math.Max(1, Math.Ceiling(zoom * 4) / 4);
             if (surface.DpiScale != scale) surface.DpiScale = scale;
         }
         void Resize(object sender, SizeChangedEventArgs args) => MatchZoom();
