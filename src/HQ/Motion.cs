@@ -5,6 +5,7 @@ namespace HQ;
 
 internal static partial class Ui
 {
+    public static int GalleryScale = 1;
     public static bool Animations { get; set; } = true;
     public static Action<Button>? Activated { get; set; }
 
@@ -14,7 +15,7 @@ internal static partial class Ui
     {
         var art = new AnimatedVisualPlayer
         {
-            AutoPlay = false, Source = source, Width = width, Height = height, IsHitTestVisible = false
+            PlaybackRate = 1d / GalleryScale, AutoPlay = false, Source = source, Width = width, Height = height, IsHitTestVisible = false
         };
         art.Loaded += (_, _) =>
         {

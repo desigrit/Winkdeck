@@ -186,7 +186,7 @@ internal static partial class Ui
     public static void Animate(DependencyObject obj, string property, double from, double to, int duration = 340)
     {
         if (Math.Abs(to - from) < .0001 || duration <= 0) return;
-        var a = new DoubleAnimation { From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(duration)), EasingFunction = new ExponentialEase { Exponent = 5, EasingMode = EasingMode.EaseOut } };
+        var a = new DoubleAnimation { From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(duration * GalleryScale)), EasingFunction = new ExponentialEase { Exponent = 5, EasingMode = EasingMode.EaseOut } };
         Storyboard.SetTarget(a, obj); Storyboard.SetTargetProperty(a, property);
         new Storyboard { Children = { a } }.Begin();
     }

@@ -283,7 +283,8 @@ internal sealed partial class MainWindow
                 for (int i = 0; i <= 1800; i++)
                 {
                     int minute = i / 30;
-                    double watts = hour[minute] + (hour[Math.Min(60, minute + 1)] - hour[minute]) * (i % 30) / 30d;
+                    double u = i / 1800d;
+                    double watts = 318 + 182*PowerTone.Smooth((u-.09)/.12) + 168*PowerTone.Smooth((u-.23)/.12) - 312*PowerTone.Smooth((u-.42)/.11) + (target-356)*PowerTone.Smooth((u-.71)/.27) + 9*Math.Sin(6*Math.PI*u);
                     _history.Add(captureTime.AddSeconds(i * 2 - 3600), watts + (target - watts) * PowerTone.Smooth((i - 1680) / 120d));
                 }
             }
@@ -546,7 +547,45 @@ internal sealed partial class MainWindow
             if (_boxes[5].X + _boxes[5].Width >= Canvas.GetLeft(_quickControls!)) throw new Exception("Quick controls overlap");
             await Press(_panels[0], "Stop");
             Tiles[Layout.Azure].Enabled = true;
+            _trackUpdated = DateTimeOffset.UtcNow;
+            _allowance = _allowance! with { Measured = 2.76m };
+            SeedPower(762);
             Relayout(false); await Capture("azure-dark");
+            await Capture("cover", 750);
+            await Capture("cover-sparks", 870);
+            await Press(_quickControls!, "Peripheral batteries"); await Capture("eight-batteries");
+            CloseQuickPanel();
+            await Press(_quickControls!, "Audio output"); await Capture("eight-audio");
+            CloseQuickPanel();
+            await Press(_panels[0], "Listen"); await Capture("cover-listening", 1050);
+            await Press(_panels[0], "Stop");
+            await Task.Delay(455);
+            BuildStatus("success");
+            await Capture("eight-passed", 320);
+            await Task.Delay(1450);
+            BuildStatus("in_progress");
+            await Task.Delay(820);
+            BuildStatus("failure");
+            await Capture("eight-failed", 310);
+            await Task.Delay(1450);
+            Ui.GalleryScale = 3;
+            BuildStatus("in_progress");
+            var clip = _boxes[Layout.GitHub];
+            Directory.CreateDirectory("film");
+            var filmClock = System.Diagnostics.Stopwatch.StartNew();
+            bool passed = false;
+            while (filmClock.ElapsedMilliseconds < 21000)
+            {
+                long stamp = filmClock.ElapsedMilliseconds;
+                if (stamp >= 14700 && !passed) { BuildStatus("success"); passed = true; }
+                await CaptureAt(_frames[Layout.GitHub], $"film/{stamp:D6}", clip.Width, clip.Height, 0);
+                await Task.Delay((int)Math.Max(1, stamp + 91 - filmClock.ElapsedMilliseconds));
+            }
+            Ui.GalleryScale = 1;
+            BuildStatus("in_progress");
+            SeedPower(684); UpdatePower();
+            _allowance = _allowance with { Measured = 5.4m }; GitHubTile();
+            await Task.Delay(560);
             CheckAzure("November bill");
             await Press(_bar, "Settings");
             await Press(_settings!, "System");

@@ -37,12 +37,12 @@ internal sealed class BranchFlow : IDisposable
         _width = box.Width; _height = box.Height; _dark = dark;
         _rows = rows; _rowHeight = (float)rowHeight;
         _result = result; _resultRow = resultRow;
-        if (result != null) _completed = _clock.Elapsed.TotalSeconds;
+        if (result != null) _completed = (_clock.Elapsed.TotalSeconds / Ui.GalleryScale);
     }
 
     void Render(object? sender, object args)
     {
-        double now = _clock.Elapsed.TotalSeconds;
+        double now = (_clock.Elapsed.TotalSeconds / Ui.GalleryScale);
         if (_result != null && now - _completed >= 1.52) { _onDone(); return; }
         if (now + .001 < _nextFrame) return;
         _nextFrame = Math.Max(_nextFrame + 1d / 60, now);
@@ -54,7 +54,7 @@ internal sealed class BranchFlow : IDisposable
     void Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         _art ??= new BranchArt(sender.Device, _width, _height, _dark);
-        double now = _clock.Elapsed.TotalSeconds;
+        double now = (_clock.Elapsed.TotalSeconds / Ui.GalleryScale);
         _art.Draw(args.DrawingSession, _result == null ? now : _completed,
             _rows, _rowHeight, _result, _resultRow, (float)(now - _completed));
         Frames++;

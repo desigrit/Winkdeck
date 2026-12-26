@@ -3,7 +3,7 @@ if ($env:GITHUB_ACTIONS -ne "true") { throw "Run the window test on a GitHub-hos
 $folder=(New-Item -ItemType Directory -Force -Path "diagnostics").FullName
 $exe=Resolve-Path "artifacts/win-x64/Winkdeck.exe"
 $p=Start-Process -FilePath $exe -ArgumentList "--smoke" -WorkingDirectory $folder -PassThru -WindowStyle Hidden
-if (!$p.WaitForExit(100000)) {
+if (!$p.WaitForExit(168000)) {
     $p.Kill($true)
     throw "The window test timed out."
 }

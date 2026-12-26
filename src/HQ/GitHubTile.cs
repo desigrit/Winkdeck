@@ -123,10 +123,10 @@ internal sealed partial class MainWindow
                 Stroke = Brush(color), StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
             line.At(stroke, 8, (line.Height - 20)/2, 20, 20);
             if (!animate) return;
-            var draw = new Storyboard { BeginTime = TimeSpan.FromMilliseconds(delay) };
+            var draw = new Storyboard { BeginTime = TimeSpan.FromMilliseconds(delay * Ui.GalleryScale) };
             foreach (var (property, value) in new[] { ("X2", endX), ("Y2", endY) })
             {
-                var movement = new DoubleAnimation { To = value, Duration = TimeSpan.FromMilliseconds(duration), EnableDependentAnimation = true };
+                var movement = new DoubleAnimation { To = value, Duration = TimeSpan.FromMilliseconds(duration * Ui.GalleryScale), EnableDependentAnimation = true };
                 Storyboard.SetTarget(movement, stroke); Storyboard.SetTargetProperty(movement, property);
                 draw.Children.Add(movement);
             }
