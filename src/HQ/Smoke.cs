@@ -378,6 +378,9 @@ internal sealed partial class MainWindow
             if (_page != CaptionPage) throw new Exception("Model picker");
             await Option("Whisper Small, 490 MB");
             if (_prefs.Model != "small") throw new Exception("Remember model selection");
+            if (Options().Count() != SpeechModels.All.Length ||
+                Options().Any(b => b.TransformToVisual(_stage).TransformPoint(new Point(0, b.Height)).Y > 671))
+                throw new Exception("Speech model options must fit without scrolling");
             await Capture("captions");
             HideSettings();
             await Press(_panels[0], "Listen");
@@ -551,6 +554,7 @@ internal sealed partial class MainWindow
             await Press(_bar, "Settings");
             for (int i = 0; i < Layout.Count; i++)
             {
+                if (i == HomePage) _prefs.HueKey = Preferences.Protect("smoke");
                 await Press(_settings!, Layout.Titles[i]);
                 if (_page != i || _tileHeader == null || _preview == null)
                     throw new Exception("Missing inspector for " + Layout.Titles[i]);
@@ -571,6 +575,14 @@ internal sealed partial class MainWindow
                         throw new Exception("Preview bounds for " + Layout.Titles[i] + ": " + card);
                 }
                 await Capture($"inspector-{i}", 230);
+                if (i == HomePage)
+                {
+                    if (_palette != null) throw new Exception("Palette obscured Home preview");
+                    await Option("Hue Bridge");
+                    if (Options().Single(b => AutomationProperties.GetName(b) == "Pair").ActualHeight < 48)
+                        throw new Exception("Bridge connection is not reachable");
+                    _prefs.HueKey = "";
+                }
             }
             await Press(_settings!, "App preferences");
             await Press(_settings!, "Tiles");
@@ -734,6 +746,8 @@ internal sealed partial class MainWindow
                 if (_prefs.MeterStyle != style) throw new Exception("System style " + style);
             }
             var settingsShot = await Capture("system-settings", 520);
+            if (_systemFace == null || _board.RenderTransform is not CompositeTransform { ScaleX: > 1 } ||
+                _systemPreviews.Count != 1) throw new Exception("Missing active tile or caption bar preview");
             // Both gold features must render on the dark face in Settings.
             int goldPixels = 0;
             for (int y = 17; y < 73; y++)
@@ -959,6 +973,9 @@ internal sealed partial class MainWindow
             await Capture("azure-backoff-settings", 200);
             _azure = beforeThrottle; ShowAzure();
             await Capture("azure-settings");
+            await Option("Use directory ID");
+            if (Options().Single(b => AutomationProperties.GetName(b) == "Use directory").ActualHeight < 48)
+                throw new Exception("Azure directory input not revealed");
             await Option("Visual Studio Enterprise");
             if (_prefs.AzureTenant != directory.Id || _prefs.AzureSubscription != _subscriptions[1].Id ||
                 _azure.Statement != null || _prefs.AzureCache != null)

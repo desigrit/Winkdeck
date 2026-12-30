@@ -256,7 +256,13 @@ internal sealed partial class MainWindow
             ChooseAzure(null);
         }, size: 20), 404, 0, 184, 56);
         if (enabled && AzurePaused && _subscriptions.Length == 0 && _lockedDirectories.Length == 0) return;
-        Hint("Subscription", true);
+        var heading = Row(54);
+        heading.Label("Subscription", 3, 0, 308, 54, 24, Ink, true);
+        if (!AzurePaused && (_searchedAzure || _azureError != null))
+        {
+            var directoryButton = heading.At(Btn("Use directory ID", () => { }, "\uE70D", 19, Clear, Teal), 454, 0, 248, 54);
+            DirectorySignIn(directoryButton);
+        }
         if (!enabled) Hint("Turn on Azure to refresh subscriptions and costs.");
         else if (_subscriptions.Length == 0 && _azureError == null && !AzurePaused)
             Hint(!_searchedAzure ? "Checking your Azure directories…" :
@@ -281,14 +287,14 @@ internal sealed partial class MainWindow
         }
         if (_subscriptions.Length > 0)
             Hint("Daily costs are estimates before credits. If there’s no invoice, Winkdeck shows last month’s cost.");
-        if (!AzurePaused && (_searchedAzure || _azureError != null)) DirectorySignIn();
     }
 
-    void DirectorySignIn()
+    void DirectorySignIn(Button? toggle = null)
     {
         var box = Row();
         var entry = box.At(Field("Directory (tenant) ID", ""), 0, 0, 473, 56);
         var hint = Hint("Missing a subscription? Copy its Directory ID from the Azure portal and sign in directly.");
+        if (toggle != null) Disclosure(toggle, _subscriptions.Length == 0, box, hint);
         box.At(Btn("Use directory", () =>
         {
             if (Guid.TryParse(entry.Text.Trim(), out var id) && id != Guid.Empty) _ = ConnectAzure(id);

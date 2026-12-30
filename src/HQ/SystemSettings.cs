@@ -15,7 +15,7 @@ internal sealed partial class MainWindow
         var choices = new List<(Button Button, Func<bool> Selected)>();
         void Selector<T>(Canvas row, T[] items, Func<T, string> label, Func<T, bool> selected, Action<T> set)
         {
-            row.At(Round(Pad, 31), 0, 0, 704, 62);
+            row.At(Round(Pad, 20), 0, 0, 704, 62);
             double step = 696d / items.Length;
             for (int i = 0; i < items.Length; i++)
             {
@@ -26,6 +26,7 @@ internal sealed partial class MainWindow
                     set(item);
                     Apply();
                 }, size: 20);
+                button.CornerRadius = new(15);
                 row.At(button, 5 + step * i, 5, step - 2, 52);
                 choices.Add((button, () => selected(item)));
             }
@@ -56,6 +57,7 @@ internal sealed partial class MainWindow
                 _prefs.Meters[index] = !_prefs.Meters[index];
                 Apply();
             }, "\uE73E", 21);
+            button.CornerRadius = new(16);
             meters.At(button, 238 * i, 0, 228, 56);
             choices.Add((button, () => _prefs.Meters[index]));
         }
@@ -76,11 +78,16 @@ internal sealed partial class MainWindow
             foreach (var (button, selected) in choices)
             {
                 bool active = selected();
-                Restyle(button, active ? Ink : Pad, active ? Bg : Ink);
-                button.Foreground = Brush(active ? Bg : Ink);
+                bool meter = button.Parent == meters;
+                string color = meter ? active ? Ink : Muted : active ? Bg : Ink;
+                Restyle(button, meter ? active ? Pad : Clear : active ? Ink : Pad, color);
+                button.Foreground = Brush(color);
                 AutomationProperties.SetItemStatus(button, active ? "Selected" : "");
                 if (button.Content is StackPanel stack && stack.Children[0] is FontIcon check)
+                {
+                    check.Foreground = Brush(Teal);
                     check.Show(active);
+                }
             }
         }
     }

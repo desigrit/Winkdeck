@@ -28,6 +28,7 @@ internal sealed partial class MainWindow
         _settings = _preview = _tileHeader = null;
         _options = null; _previewStop = null; _searchId++;
         _board.Clip = null; _board.RenderTransform = null;
+        PreviewScaleChanged?.Invoke();
         _board.IsHitTestVisible = true;
         PlaceNotice(); Arrive(_board);
         _bar.Children.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == "Settings")?.Focus(FocusState.Programmatic);
@@ -43,6 +44,7 @@ internal sealed partial class MainWindow
             CloseQuickPanel();
             if (_dimming) SetDimmer(false);
             if (_detailHost != null) CloseResource();
+            if (_palette != null) { _palette = null; LightsTile(); }
             _board.IsHitTestVisible = false;
             foreach (var frame in _frames) frame.RenderTransform = null;
         }
@@ -154,11 +156,12 @@ internal sealed partial class MainWindow
     {
         _board.RenderTransform = null;
         _board.Clip = new RectangleGeometry { Rect = new(0, 0, 0, 0) };
-        if (_preview is not { } pane) return;
+        if (_preview is not { } pane) { PreviewScaleChanged?.Invoke(); return; }
         pane.Children.Clear();
         DisposeSystemPreviews();
         if (!_boxes.TryGetValue(_page, out var b))
         {
+            PreviewScaleChanged?.Invoke();
             pane.At(TileIcon(_page, Muted), 310, 214, 54, 54);
             pane.Label("Hidden from dashboard", 0, 285, 674, 52, 27, Ink, true, TextAlignment.Center);
             pane.Label("Turn on " + Layout.Titles[_page] + " to see a live preview.", 0, 340, 674, 40, 21, Muted, align: TextAlignment.Center);
@@ -175,6 +178,7 @@ internal sealed partial class MainWindow
             TranslateX = Canvas.GetLeft(pane) + (674 - b.Width * scale) / 2 - b.X * scale,
             TranslateY = Canvas.GetTop(pane) + top - b.Y * scale
         };
+        PreviewScaleChanged?.Invoke();
         pane.Label("Live preview", 8, top - 53, 345, 42, 23, Muted, true);
         var tile = _prefs.Tiles[_page];
         string size = tile.Manual ? "Manual" : new[] { "Small", "Medium", "Large" }[tile.Size];
@@ -262,6 +266,8 @@ internal sealed partial class MainWindow
             }, size: 22, bg: selected ? Ink : Pad, color: selected ? Bg : Ink);
             preset.Named(title + " " + new[] { "small", "medium", "large" }[j]);
             preset.CornerRadius = new(15);
+            preset.Resources["ButtonBackgroundDisabled"] = Brush(selected ? Muted : Pad);
+            preset.Resources["ButtonForegroundDisabled"] = Brush(selected ? Bg : Muted);
             AutomationProperties.SetItemStatus(preset, selected ? "Selected" : "");
             preset.IsEnabled = t.Enabled;
             presets.Add(row.At(preset, 335 + 122 * j, 75, 120, 52));
@@ -286,11 +292,26 @@ internal sealed partial class MainWindow
         }), 630, 0, 80, 58);
         row.At(Round(EdgeColor, 0), 2, 149, 702, 1);
     }
+    static void Disclosure(Button toggle, bool expanded, params UIElement[] details)
+    {
+        void Display()
+        {
+            foreach (var element in details) element.Show(expanded);
+            if (toggle.Content is StackPanel stack && stack.Children[0] is FontIcon icon)
+                icon.Glyph = expanded ? "\uE70E" : "\uE70D";
+            AutomationProperties.SetItemStatus(toggle, expanded ? "Expanded" : "Collapsed");
+        }
+        Display();
+        toggle.Click += (_, _) => { expanded = !expanded; Display(); };
+    }
+
     void LightSettings()
     {
-        if (_prefs.HueKey.Length == 0 || _hueOffline) HueSettings();
-        if (_prefs.HueKey.Length == 0) return;
-        var pins = Hint($"Favorites   ·   {_prefs.Pins.Count} pinned", true);
+        if (_prefs.HueKey.Length == 0) { HueSettings(); return; }
+        var head = Row(56);
+        var pins = head.Label($"Favorites   ·   {_prefs.Pins.Count} pinned", 3, 0, 411, 56, 24, Ink, true);
+        var bridge = head.At(Btn("Hue Bridge", () => { }, "\uE70D", 20), 490, 0, 213, 55);
+        HueSettings(bridge);
         if (_home.Lights.Length == 0) Hint("Waiting for the Bridge to report lights and rooms.");
         foreach (var lamp in _home.Lights)
         {
@@ -310,13 +331,13 @@ internal sealed partial class MainWindow
             }
             Paint();
         }
-        if (!_hueOffline) HueSettings();
     }
 
-    void HueSettings()
+    void HueSettings(Button? toggle = null)
     {
-        Hint("Philips Hue Bridge", true);
-        Hint("Press the round button on your Bridge, then tap Pair.");
+        var settings = _settings;
+        var title = Hint("Philips Hue Bridge", true);
+        var help = Hint("Press the round button on your Bridge, then tap Pair.");
         var line = Row();
         var ip = line.At(Field("Bridge IPv4 address", _prefs.Bridge), 0, 2, 520, 55);
         var message = Text(_hueOffline ? "Bridge offline. Check the address and pair again." : "", 19, Muted);
@@ -330,7 +351,7 @@ internal sealed partial class MainWindow
             {
                 string address = Lan.Host(ip.Text);
                 var result = await Hue.Pair(address, Lifetime);
-                if (_closed || line.Parent != _options) return;
+                if (_closed || _settings != settings) return;
                 if (_prefs.Certificate != result.Certificate) _prefs.Pins.Clear();
                 _prefs.Bridge = address; _prefs.HueKey = Preferences.Protect(result.Key); _prefs.Certificate = result.Certificate;
                 _hueOffline = false; ConnectHue(); Save(); Relayout(); if (_page == HomePage && _settings != null) Settings(HomePage);
@@ -343,7 +364,9 @@ internal sealed partial class MainWindow
             }
             finally { pair.IsEnabled = true; }
         };
-        _options!.Children.Add(message);
+        var status = new Grid { Children = { message } };
+        _options!.Children.Add(status);
+        if (toggle != null) Disclosure(toggle, _hueOffline, title, help, line, status);
     }
     void WeatherSettings()
     {
@@ -360,10 +383,12 @@ internal sealed partial class MainWindow
         Hint(_prefs.Location?.Name ?? "Forecast location", true);
         var line = Row();
         var query = line.At(Field("City or postal code", ""), 0, 0, 521, 56);
-        var status = Hint("Search by city or postal code, then choose a location.");
+        var status = Hint("");
+        status.Show(false);
         var results = new StackPanel { Spacing = 6 }; _options!.Children.Add(results);
         async Task Search()
         {
+            status.Show(true);
             if (query.Text.Trim().Length < 2) { status.Text = "Enter at least two characters."; return; }
             int request = ++_searchId;
             results.Children.Clear(); status.Text = "Searching…";
@@ -385,8 +410,7 @@ internal sealed partial class MainWindow
         }
         line.At(Btn("Search", () => _ = Search(), size: 21, bg: Ink, color: Bg), 538, 0, 164, 56);
         query.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) _ = Search(); };
-        Hint("Weather and location data by Open-Meteo.");
-        Row().At(Btn("Weather data and licence", async () => await Launcher.LaunchUriAsync(new Uri("https://open-meteo.com/en/licence")), "\uE8A7", 18, Clear, Teal), 0, 0, 300, 50);
+        Row().At(Btn("Weather and location data by Open-Meteo", async () => await Launcher.LaunchUriAsync(new Uri("https://open-meteo.com/en/licence")), "\uE8A7", 18, Clear, Teal), 0, 0, 395, 50);
     }
     PasswordBox Password(string label, string current)
     {
@@ -471,12 +495,14 @@ internal sealed partial class MainWindow
         Hint("Repositories", true);
         var repo = Field("owner/repository", _prefs.GitHubRepo);
         var saved = GuardEdits(() => repo.Text.Trim() != _prefs.GitHubRepo);
-        Hint("Follow one repository or leave this blank for the six most recently updated. Winkdeck uses your GitHub CLI sign-in.");
+        Hint("Winkdeck uses your GitHub CLI sign-in. Leave blank to follow your six most recently pushed repositories.");
         var git = Row();
         git.At(repo,0,0,500,56);
-        var info = Hint("Use owner/repository to follow a single repository.");
+        var info = Hint("");
+        info.Show(false);
         git.At(Btn("Save",() =>
         {
+            info.Show(true);
             string path=repo.Text.Trim();
             if (path.Length>0 && !GitHub.Valid(path)) { info.Text="Enter owner/repository or clear the field."; return; }
             _prefs.GitHubRepo=path;
@@ -537,40 +563,45 @@ internal sealed partial class MainWindow
             _modelInfo.FirstOrDefault(m => m.Recommended) is { } best ?
             $"Recommended for this PC   ·   {SpeechModels.Find(best.Id).Title}   ·   ~{Math.Max(.1, best.Lag / 1000d):0.0} s delay" :
             "Tap Listen to download your choice and start captioning.");
+        // Two columns leave room for every model, including the current choice,
+        // without pushing download size or latency below the fold.
+        Canvas? row = null;
+        int index = 0;
         foreach (var model in SpeechModels.All)
         {
+            int column = index++ % 2;
+            if (column == 0) row = Row(71);
             var info = _modelInfo.FirstOrDefault(s => s.Id == model.Id);
             bool selected = model.Id == _prefs.Model;
-            var row = Row(65);
+            string size = info?.Ready == true ? "Downloaded" : model.Size;
+            string line = size;
+            if (info != null)
+            {
+                var actual = _speech.CurrentModel == model.Id ? _shownDevice : null;
+                string device = (actual ?? info.Device) == "cuda" ? "GPU" : "CPU";
+                line += actual != null ? $"   ·   {device} in use" :
+                    $"   ·   {device}   ·   ~{Math.Max(.1, info.Lag / 1000d):0.0} s delay";
+            }
             var btn = Btn(model.Title, () =>
             {
+                if (selected) return;
                 _prefs.Model = model.Id;
                 _modelRequest = false;
                 Save();
                 if (!Listening) CaptionsTile();
                 Settings(CaptionPage);
-            }, bg: selected ? SunnoPad : Clear);
-            var cell = new Canvas { Width = 706, Height = 65 };
-            var radio = new Ellipse { Stroke = Brush(selected ? SunnoText : Muted), StrokeThickness = 2 };
-            cell.At(radio, 15, 21, 23, 23);
-            if (selected) cell.At(new Ellipse { Fill = Brush(SunnoText) }, 20, 26, 13, 13);
-            cell.Label(model.Title, 53, 3, 252, 32, 22, Ink, true);
-            cell.Label(model.Detail, 53, 34, 470, 26, 17, Muted);
-            if (info?.Recommended == true)
-                cell.Label("Recommended", 308, 5, 162, 30, 17, SunnoText, true);
-            var size = info?.Ready == true ? "Downloaded" : model.Size;
-            cell.Label(size, 510, info == null ? 16 : 4, 176, 32, 20, info?.Ready == true ? SunnoText : Ink, true, TextAlignment.Right);
-            if (info != null)
-            {
-                var actual = _speech.CurrentModel == model.Id ? _shownDevice : null;
-                string device = (actual ?? info.Device) == "cuda" ? "GPU" : "CPU";
-                string label = actual != null ? $"{device}  ·  In use" : $"{device}  ·  ~{Math.Max(.1, info.Lag / 1000d):0.0} s delay";
-                cell.Label(label, 488, 34, 198, 26, 17, Muted, false, TextAlignment.Right);
-            }
+            }, bg: selected ? SunnoPad : Pad);
+            var cell = new Canvas { Width = 346, Height = 71, IsHitTestVisible = false };
+            cell.Label(model.Title, 18, 5, 270, 33, 22, selected ? SunnoText : Ink, true);
+            cell.Label(line, 18, 37, 318, 27, 17, Muted);
+            if (selected) cell.At(Icon("\uE73E", 20, SunnoText), 299, 8, 30, 29);
             btn.Content = cell; btn.CornerRadius = new(17);
             btn.Named($"{model.Title}, {size}" + (selected ? ", selected" : ""));
-            row.At(btn, 0, 0, 706, 65);
+            AutomationProperties.SetHelpText(btn, $"{model.Detail}. {line}");
+            ToolTipService.SetToolTip(btn, model.Detail);
+            row!.At(btn, 358 * column, 0, 346, 71);
         }
+        Hint(SpeechModels.Find(_prefs.Model).Detail);
         if (_catalogFailed)
             Row().At(Btn("Retry model check", () => { _catalogFailed = false; Settings(CaptionPage); }, size: 19), 0, 0, 243, 52);
     }

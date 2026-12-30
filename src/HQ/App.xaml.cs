@@ -129,6 +129,8 @@ internal sealed partial class MainWindow : Window
         if (App.Testing) AppWindow.ResizeClient(new SizeInt32(1920, 720));
     }
 
+    event Action? PreviewScaleChanged;
+
     // Win2D already accounts for monitor DPI. The Viewbox applies a second
     // scale after drawing, so give the surface enough pixels for that zoom.
     // Keep the stage coordinates and touch targets in their original units.
@@ -139,6 +141,11 @@ internal sealed partial class MainWindow : Window
         {
             double zoom = _screen.Stretch == Stretch.None ? 1 :
                 Math.Min(_screen.ActualWidth / _stage.Width, _screen.ActualHeight / _stage.Height);
+            // Inspector can enlarge just one card. Keep that surface sharp without
+            // increasing texture sizes for the rest of the dashboard.
+            if (_preview != null && _board.RenderTransform is CompositeTransform { ScaleX: > 1 } preview)
+                for (DependencyObject? node = surface; node != null; node = VisualTreeHelper.GetParent(node))
+                    if (node == _frames[_page]) { zoom *= preview.ScaleX; break; }
             // Round up in quarter steps to avoid reallocating textures on
             // every pixel of a window resize and keep thin text well sampled.
             float scale = (float)Math.Max(1, Math.Ceiling(zoom * 4) / 4);
@@ -149,8 +156,13 @@ internal sealed partial class MainWindow : Window
         {
             MatchZoom();
             _screen.SizeChanged += Resize;
+            PreviewScaleChanged += MatchZoom;
         };
-        surface.Unloaded += (_, _) => _screen.SizeChanged -= Resize;
+        surface.Unloaded += (_, _) =>
+        {
+            _screen.SizeChanged -= Resize;
+            PreviewScaleChanged -= MatchZoom;
+        };
         return surface;
     }
 
