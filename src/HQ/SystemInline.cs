@@ -48,7 +48,7 @@ internal sealed partial class SystemFace
             ds.DrawLine(slash + 5, -13, slash - 5, 13, Alpha(_muted, .54f), 1.65f, row.Stroke);
             Direction(up + 9, -1, _colors[4]);
             row.Up.Draw(ds, up + number, 11, _ink);
-            if (hasUnit) row.Unit.Draw(ds, unit, 10, _muted);
+            if (hasUnit) row.Unit.Draw(ds, unit, 10, HoverInk(_muted, (int)ResourceKind.Network, .7f));
         }
         finally { ds.Transform = before; }
     }

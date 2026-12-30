@@ -17,11 +17,11 @@ internal sealed partial class MainWindow
         ResourceKind.Vram => "VRAM", _ => "Network"
     };
 
-    static Button HitArea(string name, Action action)
+    static Button HitArea(string name, Action action, bool shade = true)
     {
         var button = Btn(name, action, bg: Clear, iconOnly: true);
-        button.Resources["ButtonBackgroundPointerOver"] = Brush("07FFFFFF");
-        button.Resources["ButtonBackgroundPressed"] = Brush("0DFFFFFF");
+        button.Resources["ButtonBackgroundPointerOver"] = Brush(shade ? "07FFFFFF" : Clear);
+        button.Resources["ButtonBackgroundPressed"] = Brush(shade ? "0DFFFFFF" : Clear);
         button.CornerRadius = new(18);
         return button;
     }
@@ -37,7 +37,19 @@ internal sealed partial class MainWindow
         void Target(ResourceKind kind, double left, double top, double width, double height)
         {
             Button tap = null!;
-            tap = HitArea("Open " + ResourceName(kind), () => OpenResource(kind, tap));
+            // Tide draws its own rounded meters. Keep the larger touch target
+            // invisible even while pressed, including in the caption strip.
+            var tide = _prefs.MeterStyle == MeterStyle.Tide ? _systemFace : null;
+            tap = HitArea("Open " + ResourceName(kind), () => OpenResource(kind, tap), shade: tide == null);
+            if (tide != null)
+            {
+                tap.PointerEntered += (_, e) =>
+                {
+                    if (!e.Pointer.IsInContact) tide.Hover(kind, true);
+                };
+                tap.PointerExited += (_, _) => tide.Hover(kind, false);
+                tap.PointerCanceled += (_, _) => tide.Hover(kind, false);
+            }
             c.At(tap, left, top + y, width, height);
         }
         void NetworkHit(double left, double top, double width, double height) =>
@@ -106,6 +118,7 @@ internal sealed partial class MainWindow
     {
         if (_draft != null || !_boxes.TryGetValue(5, out var box)) return;
         ClearResourceView();
+        _systemFace?.Hover(kind, false);
         _detailSource = source;
         _detailKind = kind;
         _peak = false;
@@ -142,7 +155,7 @@ internal sealed partial class MainWindow
         _detailFace = new(host, CardSurface(), MeterStyle.Tide, false, _prefs.Meters);
         _detailFace.AllowMotion(SystemMotion);
         double divider = h - SystemFace.DetailFooter((float)h);
-        host.At(HitArea("Return to System", () => CloseResource()), 10, 60, w - 20, divider - 60);
+        host.At(HitArea("Return to System", () => CloseResource(), shade: false), 10, 60, w - 20, divider - 60);
         double inset = w < 420 ? 18 : 24;
         host.At(Round(EdgeColor, 0), inset, divider, w - 2 * inset, 1);
         double cy = (divider + h) / 2 - 1;

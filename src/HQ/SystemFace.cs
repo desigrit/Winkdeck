@@ -145,6 +145,7 @@ internal sealed partial class SystemFace : IDisposable
     public void AllowMotion(bool enabled)
     {
         _motion = enabled;
+        if (!enabled && _hoverTick != 0) HoverFrame(null, EventArgs.Empty);
         if (enabled || !_moving) return;
         Animate(false); _progress = 1; _surface.Invalidate();
     }
@@ -241,6 +242,8 @@ internal sealed partial class SystemFace : IDisposable
 
     public void Dispose()
     {
+        _hot = null;
+        StopHover();
         Animate(false);
         _surface.Draw -= Draw;
         if (_surface.Parent is Canvas host) host.Children.Remove(_surface);

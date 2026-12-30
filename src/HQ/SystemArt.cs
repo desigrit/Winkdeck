@@ -1,6 +1,7 @@
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Geometry;
+using System.Diagnostics;
 using System.Numerics;
 using Windows.UI;
 using static System.MathF;
@@ -10,6 +11,56 @@ namespace HQ;
 
 internal sealed partial class SystemFace
 {
+    readonly float[] _hover = new float[4];
+    ResourceKind? _hot;
+    long _hoverTick;
+
+    public void Hover(ResourceKind kind, bool over)
+    {
+        if (over == (_hot == kind)) return;
+        _hot = over ? kind : null;
+        if (!_motion)
+        {
+            HoverFrame(null, EventArgs.Empty);
+            return;
+        }
+        if (_hoverTick != 0) return;
+        _hoverTick = Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering += HoverFrame;
+    }
+
+    // Hover is independent of incoming samples and stops requesting frames
+    // as soon as the tint settles, even if the pointer stays over a meter.
+    void HoverFrame(object? sender, object args)
+    {
+        long now = Stopwatch.GetTimestamp();
+        float step = _motion ? (float)Stopwatch.GetElapsedTime(_hoverTick, now).TotalMilliseconds / 120 : 1;
+        bool done = true;
+        for (int i = 0; i < _hover.Length; i++)
+        {
+            float target = _hot == (ResourceKind)i ? 1 : 0;
+            _hover[i] = Math.Clamp(target, _hover[i] - step, _hover[i] + step);
+            done &= _hover[i] == target;
+        }
+        if (done) StopHover();
+        else _hoverTick = now;
+        _surface.Invalidate();
+    }
+
+    void StopHover()
+    {
+        if (_hoverTick != 0) CompositionTarget.Rendering -= HoverFrame;
+        _hoverTick = 0;
+    }
+
+    Color HoverInk(Color normal, int index, float amount)
+    {
+        float t = _hover[index];
+        float mix = amount * t * t * (3 - 2 * t);
+        byte Tint(byte from, byte to) => (byte)Round(from + (to - from) * mix);
+        return Color.FromArgb(normal.A, Tint(normal.R, _ink.R), Tint(normal.G, _ink.G), Tint(normal.B, _ink.B));
+    }
+
     // A meter's whole interior represents 0 to 100%, including the area behind
     // the type. A small stationary notch at the right shows the window high.
     void Tide(CanvasDrawingSession ds)
@@ -25,7 +76,7 @@ internal sealed partial class SystemFace
             var col = _colors[k];
             float r = Min(_compact ? 17 : 23, w * .21f);
             using var mask = CanvasGeometry.CreateRoundedRectangle(ds, x, top, w, h, r, r);
-            ds.FillGeometry(mask, ColorOf(Dark ? "303539" : "EAEDF0"));
+            ds.FillGeometry(mask, HoverInk(ColorOf(Dark ? "303539" : "EAEDF0"), k, .045f));
             using (ds.CreateLayer(1, mask))
             {
                 float fraction = Current(k);
