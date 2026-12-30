@@ -715,6 +715,54 @@ internal sealed partial class MainWindow
             HideSettings();
             if (_systemPreviews.Count != 0) throw new Exception("System preview leaked");
             var normalSample = _metrics.Latest!;
+            async Task CheckTideHover()
+            {
+                // Keep the waves still and drive both the WinUI button and the
+                // rendered face. No pixel outside the rounded meter may change.
+                var box = _boxes[5];
+                var face = _systemFace!;
+                _metrics.Add(normalSample with { Cpu = 8, Gpu = 1, Vram = 5.1, Down = .2, Up = .1 });
+                UpdateMeters(false);
+                Task<byte[]> Shot(string suffix) => CaptureAt(_frames[5], "hover-" + suffix, box.Width, box.Height, 280);
+                var idle = await Shot("idle");
+                foreach (var kind in Enum.GetValues<ResourceKind>())
+                {
+                    var name = ResourceName(kind);
+                    var button = _panels[5].Children.OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Open " + name);
+                    if (!VisualStateManager.GoToState(button, "PointerOver", false)) throw new Exception("Missing hover state");
+                    face.Hover(kind, true);
+                    var hovered = await Shot(name);
+                    var left = Canvas.GetLeft(button);
+                    var top = Canvas.GetTop(button) + 8;
+                    var right = left + button.Width;
+                    var bottom = Canvas.GetTop(button) + button.Height - 9;
+                    double radius = Math.Min(23, button.Width * .21);
+                    int changed = 0;
+                    for (int y = 0; y < box.Height; y++)
+                    for (int x = 0; x < box.Width; x++)
+                    {
+                        int p = 4 * (y * box.Width + x);
+                        if (Math.Abs(hovered[p + 1] - idle[p + 1]) < 3) continue;
+                        changed++;
+                        if (kind == ResourceKind.Network)
+                        {
+                            if (x < box.Width / 2 || y < Canvas.GetTop(button)) throw new Exception("Network hover leaked");
+                            continue;
+                        }
+                        double dx = x + .5 - Math.Clamp(x + .5, left + radius, right - radius);
+                        double dy = y + .5 - Math.Clamp(y + .5, top + radius, bottom - radius);
+                        if (dx * dx + dy * dy > (radius + 1.5) * (radius + 1.5))
+                            throw new Exception($"{name} hover outside meter at {x}, {y}");
+                    }
+                    if (changed < (kind == ResourceKind.Network ? 10 : 500)) throw new Exception("Missing hover on " + name);
+                    VisualStateManager.GoToState(button, "Normal", false);
+                    face.Hover(kind, false);
+                }
+                if (!idle.SequenceEqual(await Shot("restored"))) throw new Exception("Hover lingered after pointer exit");
+                _metrics.Add(normalSample);
+                UpdateMeters(false);
+            }
+
             async Task CheckDetailViews()
             {
                 var initial = _boxes[5];
@@ -791,6 +839,7 @@ internal sealed partial class MainWindow
                     await CheckSteadyRates(card, "system-tide-idle", 0, .1, "Download 0.0 Mbps, Upload 0.1 Mbps");
                     await CheckSteadyRates(card, "system-tide-upload", 9.9, 987, "Download 9.9 Mbps, Upload 987 Mbps");
                     await CheckResolution();
+                    await CheckTideHover();
                     await CheckDetailViews();
                 }
                 Sample(new(94, 98, 43.2, 1337, 300, "demo") { At = normalSample.At });
