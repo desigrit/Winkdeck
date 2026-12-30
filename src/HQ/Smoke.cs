@@ -715,6 +715,62 @@ internal sealed partial class MainWindow
             HideSettings();
             if (_systemPreviews.Count != 0) throw new Exception("System preview leaked");
             var normalSample = _metrics.Latest!;
+            async Task CheckDetailViews()
+            {
+                var initial = _boxes[5];
+                var sample = normalSample with
+                {
+                    Cpu = 28, Gpu = 39, Vram = 10.3, Down = 42.6, Up = 6.8,
+                    Processor = new([19,31,22,14,33,21,96,27,17,24,29,12,36,20,18,29],
+                        4.82, 72, new("VS Code", 14)),
+                    Graphics = new(23, 39, 9, 4, 126, 58, .3, new("Blender", 34),
+                        [new("Blender", 6.4), new("Chrome", 2.1)]),
+                    NetworkApp = new("Steam", 36.1)
+                };
+                var spike = sample with
+                {
+                    At = sample.At.AddSeconds(-18), Cpu = 82, Gpu = 81, Vram = 14.8, Down = 83.4, Up = 12.6,
+                    Processor = new([89,74,82,80,81,78,100,90,73,81,80,83,79,81,82,79], 4.98, 148, new("HandBrake", 73)),
+                    Graphics = new(36, 81, 6, 3, 253, 66, .5, new("Blender", 76),
+                        [new("Blender", 9.5), new("Chrome", 3.1)]),
+                    NetworkApp = new("Steam", 79.2)
+                };
+                var original = _metrics.Window(60);
+                _metrics.Clear();
+                foreach (var p in original) _metrics.Add(p.At == spike.At ? spike : p);
+                Sample(sample);
+                foreach (var kind in Enum.GetValues<ResourceKind>())
+                {
+                    string name = ResourceName(kind);
+                    await Press(_panels[5], "Open " + name);
+                    if (_detailHost == null || _peak || _detailKind != kind || _detailPopup != null)
+                        throw new Exception("Unexpected detail state for " + name);
+                    var now = await CaptureAt(_frames[5], "detail-" + name, initial.Width, initial.Height, 270);
+                    if (_detailFace is not { Frames: > 0 } || _detailApp?.IsTextTrimmed != false || _detailAmount?.IsTextTrimmed != false)
+                        throw new Exception("Missing or clipped reading on " + name);
+                    await Press(_detailHost, "Peak");
+                    var peak = await CaptureAt(_frames[5], "detail-" + name + "-peak", initial.Width, initial.Height, 240);
+                    if (!_peak || now.SequenceEqual(peak) || _boxes[5] != initial || _metrics.Peak(kind, 60) != spike ||
+                        _detailLabel?.Text.EndsWith("18s ago") != true)
+                        throw new Exception("Peak failed for " + name);
+                    if (kind == ResourceKind.Cpu)
+                    {
+                        await Press(_detailHost, "Show 5 minutes of history");
+                        if (!_peak || _prefs.MeterSeconds != 300 || _detailApp.Text != "HandBrake")
+                            throw new Exception("Range lost the selected snapshot");
+                        foreach (int seconds in new[] { 3600, 86400, 30, 60 })
+                            await Press(_detailHost, $"Show {MeterRanges.Description(seconds)} of history");
+                    }
+                    await Press(_detailHost, "Now");
+                    if (_peak) throw new Exception("Could not resume live readings");
+                    await Press(_detailHost, kind == ResourceKind.Cpu ? "Return to System" : "Back to System");
+                    if (_detailHost != null || _detailFace != null || _boxes[5] != initial)
+                        throw new Exception("Detail view not released");
+                }
+                _metrics.Clear();
+                foreach (var p in original) _metrics.Add(p);
+                Sample(normalSample);
+            }
             async Task CheckSteadyRates(byte[] initial, string name, double down, double up, string expected)
             {
                 var before = CheckInline(initial, "Download 23.6 Mbps, Upload 11.0 Mbps");
@@ -735,6 +791,7 @@ internal sealed partial class MainWindow
                     await CheckSteadyRates(card, "system-tide-idle", 0, .1, "Download 0.0 Mbps, Upload 0.1 Mbps");
                     await CheckSteadyRates(card, "system-tide-upload", 9.9, 987, "Download 9.9 Mbps, Upload 987 Mbps");
                     await CheckResolution();
+                    await CheckDetailViews();
                 }
                 Sample(new(94, 98, 43.2, 1337, 300, "demo") { At = normalSample.At });
                 if (style == MeterStyle.Tide)
@@ -893,6 +950,17 @@ internal sealed partial class MainWindow
                     if (idle != busy) throw new Exception($"Narrow Tide Inline moved: {idle} to {busy}");
                     _prefs.Meters = enabledMeters;
                     _metrics.Add(normalSample);
+                    MetersTile();
+                    await Press(_panels[5], "Open CPU");
+                    Sample(normalSample with { Processor = new(Enumerable.Range(0,24).Select(i => (i * 31.0) % 100).ToArray(),
+                        4.38, 123, new("Long application name for layout testing", 23)) });
+                    await CaptureAt(_frames[5], "detail-narrow", _boxes[5].Width, _boxes[5].Height, 370);
+                    if (!_detailApp!.IsTextTrimmed || _detailAmount!.IsTextTrimmed ||
+                        _detailAmount.TransformToVisual(_detailHost).TransformPoint(new(_detailAmount.ActualWidth, 0)).X >=
+                        Canvas.GetLeft(_snapshotButtons[0]))
+                        throw new Exception("A long app name must leave the rate and snapshot switch clear");
+                    await Press(_detailHost!, "Back to System");
+                    Sample(normalSample);
                 }
                 else await Capture("system-narrow-" + style, 230);
                 CheckHeaders();
@@ -985,6 +1053,10 @@ internal sealed partial class MainWindow
             MetersTile();
             Sample(normalSample with { Cpu = 96 });
             if (_systemFace is not { Moving: false }) throw new Exception("Unexpected motion in Tide");
+            await Press(_panels[5], "Open GPU");
+            await Press(_detailHost!, "Peak");
+            if (_detailFace is not { Moving: false }) throw new Exception("Unexpected motion in GPU detail");
+            await Press(_detailHost!, "Back to System");
             Sample(normalSample);
             await Press((Canvas)_options!.Children[2], "Animations, off");
             if (!Motion || !Ui.Animations) throw new Exception("Turn on animations");
@@ -999,6 +1071,13 @@ internal sealed partial class MainWindow
             await Capture("dark-listening");
             CheckHeaders();
             var fullStrip = _boxes[5];
+            await Press(_panels[5], "Open Network");
+            if (_detailPopup == null || !Listening || _boxes[5] != fullStrip) throw new Exception("Strip detail interrupted captions");
+            if (Canvas.GetLeft(_detailPopup) < _boxes[0].X + _boxes[0].Width)
+                throw new Exception("Strip detail covered caption controls");
+            await Capture("detail-strip", 280);
+            await Press(_detailHost!, "Back to System");
+            if (_detailPopup != null || !Listening) throw new Exception("Strip detail did not close");
             await Press(_bar, "Dim Winkdeck");
             if (_boxes[5].X + _boxes[5].Width >= Canvas.GetLeft(_brightnessButton!) ||
                 _plots.Any(plot => plot == null || plot.Width < 125)) throw new Exception("Meters overlap dimmer");
