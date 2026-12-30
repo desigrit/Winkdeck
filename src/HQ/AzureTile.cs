@@ -10,11 +10,40 @@ internal sealed partial class MainWindow
         double w = b.Width, h = b.Height, width = w - 48;
         bool small = w < 430 || h < 275;
         c.Heading(Mark.Cloud, "Azure", w);
-        if (_statement is not { } data)
+        bool working = _azureRequest != null || _manualAzure;
+        bool waiting = !working && AzurePaused;
+        bool stale = waiting || _azureError != null;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var data = _azure.Statement;
+        string period = data?.Month.ToString(small ? "MMM" : "MMMM", culture) ?? "";
+        if (working || stale || data != null)
+        {
+            var status = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+            };
+            if (working || stale)
+            {
+                FrameworkElement mark = working && SystemMotion
+                    ? new ProgressRing { IsActive = true, Foreground = Brush(Teal) }
+                    : Icon("\uE72C", 16, working ? Teal : MemoryColor);
+                mark.Width = mark.Height = 18;
+                status.Children.Add(mark);
+                var detail = working ? "Refreshing Azure costs" : waiting ? AzureRetry! : _azureError!;
+                if (_azure.Updated is { } updated) detail += $" · Updated {updated.ToLocalTime():g}";
+                status.Named(detail);
+                ToolTipService.SetToolTip(status, detail);
+            }
+            if (data != null)
+                status.Children.Add(Text(stale ? $"{period} · Saved" : $"{period} so far", small ? 17 : 19, Muted));
+            c.At(new Grid { Children = { status } }, 130, 13, w - 154, 40);
+        }
+        if (data == null)
         {
             bool signedIn = _prefs.AzureAccount.Length > 0;
-            bool loading = !_connectingAzure && signedIn && _prefs.AzureSubscription != Guid.Empty && _azureError == null;
-            string message = _connectingAzure ? "Signing in with Microsoft…" : _azureError ??
+            bool loading = !waiting && !_connectingAzure && signedIn && _prefs.AzureSubscription != Guid.Empty && _azureError == null;
+            string message = _connectingAzure ? "Signing in with Microsoft…" : waiting ? AzureRetry! : _azureError ??
                 (!signedIn ? "See this month’s spend and last month’s bill." :
                  loading ? "Loading costs…" : _searchedAzure && _subscriptions.Length == 0
                     ? "Check your Azure directory in Settings." : "Choose an Azure subscription.");
@@ -26,11 +55,6 @@ internal sealed partial class MainWindow
                     size: 20, bg: Pad, color: Blue), (w - 194)/2, mid + 16, 194, 54);
             return;
         }
-
-        var culture = System.Globalization.CultureInfo.InvariantCulture;
-        string period = data.Month.ToString(small ? "MMM" : "MMMM", culture);
-        string status = _azureError == null ? $"{period} so far" : $"{period} · Offline";
-        c.Label(status, 130, 13, w - 154, 40, small ? 17 : 19, Muted, false, TextAlignment.Right);
 
         void Amount(string text, double x, double y, double space, double height, double font, bool right)
         {

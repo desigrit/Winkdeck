@@ -309,7 +309,14 @@ internal sealed partial class MainWindow
                     throw new Exception("Saved three and five split was lost on restart");
                 if (_prefs.Brightness != 48 || Math.Abs(_shadeLayer.Opacity - .52) > .005 || !_prefs.Animations)
                     throw new Exception("Brightness or motion preference lost on restart");
-                File.WriteAllText("restart.ok", "Dark theme, brightness, motion and saved card order restored on startup.");
+                if (_azure.Statement is not { Projects.Length: 3, Invoiced: true } restored ||
+                    restored.Daily[0] != 4.99m || restored.Projects[0].Name != "Studio" ||
+                    !AzurePaused || _azure.ShouldRead(DateTimeOffset.UtcNow, true))
+                    throw new Exception("Azure cache or retry deadline lost on restart");
+                await Capture("azure-restart", 200);
+                if (!_panels[Layout.Azure].Children.OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Daily project costs"))
+                    throw new Exception("Cached Azure chart missing on restart");
+                File.WriteAllText("restart.ok", "Theme, brightness, motion, card order, saved Azure chart and retry time restored on startup.");
                 Close();
                 return;
             }
@@ -425,9 +432,14 @@ internal sealed partial class MainWindow
                     throw new Exception("Azure amounts or daily chart do not fit");
                 CheckHeaders();
             }
-            Tiles[Layout.Azure].Enabled = true; _statement = statement;
+            Tiles[Layout.Azure].Enabled = true; _azure = new(statement, DateTimeOffset.UtcNow);
             Relayout(false); await Capture("azure-light");
             CheckAzure("November bill");
+            _azureRequest = new();
+            AzureTile(); await Capture("azure-refreshing", 280);
+            CheckAzure("November bill");
+            _azureRequest.Dispose(); _azureRequest = null;
+            AzureTile();
             var projectChart = _panels[Layout.Azure].Children.OfType<Button>().Single(b => AutomationProperties.GetName(b)=="Daily project costs");
             await InvokeButton(projectChart);
             var breakdown = (Flyout)projectChart.Flyout;
@@ -788,7 +800,8 @@ internal sealed partial class MainWindow
             _prefs.Tiles = originalEight; Relayout(false);
             Layout.Resize(Tiles, Layout.Azure, false, 345);
             Layout.Resize(Tiles, Layout.Azure, true, Layout.MinHeight);
-            _statement = statement with { Current = new(124837.92m, "CAD"), Previous = new(158673.09m, "CAD"), Invoiced = false };
+            _azure = new(statement with { Current = new(124837.92m, "CAD"), Previous = new(158673.09m, "CAD"), Invoiced = false },
+                DateTimeOffset.UtcNow.AddHours(-4));
             Relayout(false); await Capture("azure-compact");
             CheckAzure("Nov cost");
             _prefs.AzureAccount = "test";
@@ -796,11 +809,22 @@ internal sealed partial class MainWindow
             SetDirectories(new([new(Guid.NewGuid(), "Studio"), new(Guid.NewGuid(), "Visual Studio Enterprise", Directory: directory)],
                 [], false));
             _prefs.AzureSubscription = _subscriptions[0].Id;
+            var beforeThrottle = _azure;
+            _azure = _azure.Pause(new(System.Net.HttpStatusCode.TooManyRequests, TimeSpan.FromMinutes(10)), DateTimeOffset.UtcNow);
+            _azure.Store(_prefs);
+            AzureTile(); await Capture("azure-throttled", 240);
+            CheckAzure("Nov cost");
             await InvokeButton(_panels[Layout.Azure].Children.OfType<Button>().Single(b => AutomationProperties.GetName(b).EndsWith("Azure settings")));
             if (_page != AzurePage || _settings == null) throw new Exception("Open Azure from the bill");
+            if (_options!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<Button>())
+                .Single(b => AutomationProperties.GetName(b) == "Refresh").IsEnabled)
+                throw new Exception("Manual refresh allowed during Azure cooldown");
+            await Capture("azure-backoff-settings", 200);
+            _azure = beforeThrottle; ShowAzure();
             await Capture("azure-settings");
             await Press(_options!.Children.OfType<Canvas>().ElementAt(2), "Visual Studio Enterprise");
-            if (_prefs.AzureTenant != directory.Id || _prefs.AzureSubscription != _subscriptions[1].Id)
+            if (_prefs.AzureTenant != directory.Id || _prefs.AzureSubscription != _subscriptions[1].Id ||
+                _azure.Statement != null || _prefs.AzureCache != null)
                 throw new Exception("Subscription didn’t retain its Azure directory");
             SetDirectories(new([], [directory], false));
             ShowAzure();
@@ -809,7 +833,8 @@ internal sealed partial class MainWindow
                 .Any(b => AutomationProperties.GetName(b) == "Sign in to Default Directory"))
                 throw new Exception("Missing Azure directory sign-in");
             await Press(_options!.Children.OfType<Canvas>().First(), "Disconnect");
-            if (_statement != null || _prefs.AzureSubscription != Guid.Empty || _prefs.AzureAccount != "" || _prefs.AzureTenant != Guid.Empty)
+            if (_azure.Statement != null || _prefs.AzureCache != null || _prefs.AzureSubscription != Guid.Empty ||
+                _prefs.AzureAccount != "" || _prefs.AzureTenant != Guid.Empty)
                 throw new Exception("Azure disconnect kept billing information");
             HideSettings();
             Tiles[Layout.Azure].Preset(1);
@@ -1026,6 +1051,11 @@ internal sealed partial class MainWindow
             await Press(_bar, "Dim Winkdeck");
             _brightnessSlider!.Value = 48;
             await Press(_bar, "Dim Winkdeck");
+            _prefs.AzureAccount = Preferences.Protect("smoke");
+            _prefs.AzureSubscription = Guid.NewGuid();
+            _prefs.AzureTenant = Guid.NewGuid();
+            _azure = new(statement, DateTimeOffset.UtcNow.AddHours(-4), DateTimeOffset.UtcNow.AddMinutes(10), 1);
+            _azure.Store(_prefs);
             _prefs.Save();
             for (int i = 0; i < 4; i++)
             {

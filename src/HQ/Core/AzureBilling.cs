@@ -46,8 +46,11 @@ internal sealed class AzureBilling(HttpClient client, string token)
                 throw new InvalidDataException("Unexpected Azure continuation.");
             using var request = new HttpRequestMessage(query == null ? HttpMethod.Get : HttpMethod.Post, next);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Add("ClientType", "Winkdeck");
             if (query != null) request.Content = JsonContent.Create(query);
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+                throw new AzureThrottle(response.StatusCode, AzureThrottle.RetryDelay(response, DateTimeOffset.UtcNow));
             response.EnsureSuccessStatusCode();
             if (response.StatusCode == HttpStatusCode.NoContent) yield break;
             var data = await response.Content.ReadFromJsonAsync<JsonElement>(ct).ConfigureAwait(false);
@@ -89,21 +92,30 @@ internal sealed class AzureBilling(HttpClient client, string token)
                 tenants[id] = new(id, Value(item, "displayName") ?? Value(item, "defaultDomain") ?? id.ToString());
             }
         }
+        catch (AzureThrottle) { throw; }
         catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException)
         {
             partial = true;
         }
 
         using var limit = new SemaphoreSlim(3);
+        AzureThrottle? pause = null;
         async Task<(AzureSubscription[] Found, AzureDirectory? Login, bool Failed)> Search(AzureDirectory tenant)
         {
             await limit.WaitAsync(ct).ConfigureAwait(false);
             try
             {
+                if (Volatile.Read(ref pause) != null) return ([], null, true);
                 var api = tenant.Id == home ? this : await openDirectory(tenant.Id, ct).ConfigureAwait(false);
-                if (api == null) return ([], tenant, false);
+                if (api == null || Volatile.Read(ref pause) != null) return ([], tenant, false);
                 var subs = await api.Subscriptions(ct).ConfigureAwait(false);
                 return (subs.Select(s => s with { Directory = tenant }).ToArray(), null, false);
+            }
+            catch (AzureThrottle e)
+            {
+                lock (tenants)
+                    if (pause == null || e.Delay.GetValueOrDefault() > pause.Delay.GetValueOrDefault()) pause = e;
+                return ([], null, true);
             }
             catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
@@ -117,26 +129,34 @@ internal sealed class AzureBilling(HttpClient client, string token)
         }
         var results = await Task.WhenAll(tenants.Values.Select(Search)).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        if (pause != null) throw pause;
         return new(results.SelectMany(r => r.Found).DistinctBy(s => s.Id).OrderBy(s => s.State != "Enabled")
                 .ThenBy(s => s.Name).ToArray(),
             results.Select(r => r.Login).OfType<AzureDirectory>().ToArray(), partial || results.Any(r => r.Failed));
     }
 
-    public async Task<AzureStatement> Read(Guid subscription, DateOnly today, CancellationToken ct)
+    public async Task<AzureStatement> Read(Guid subscription, DateOnly today, CancellationToken ct,
+        AzureStatement? pendingInvoice = null)
     {
         var month = today.AddDays(1 - today.Day);
         var previous = month.AddMonths(-1);
         var groups = new[] { new { type = "Dimension", name = "ResourceGroup" }, new { type = "TagKey", name = "Project" } };
-        AzureStatement costs;
+        AzureStatement? costs = pendingInvoice?.Month == month ? pendingInvoice : null;
         // Some subscriptions do not expose tags or the requested dimension.
         // Each attempt starts fresh, even if a later page failed.
-        for (int count = groups.Length; ; count--)
+        for (int count = groups.Length; costs == null; count--)
         {
             try { costs = await Usage(subscription, today, month, previous, groups.Take(count).ToArray(), ct); break; }
             catch (HttpRequestException e) when (count > 0 && e.StatusCode == HttpStatusCode.BadRequest) { }
         }
         AzureMoney? bill = null;
         try { bill = await Invoice(subscription, previous, today, ct); }
+        catch (AzureThrottle error)
+        {
+            // The daily chart is complete. Only the optional invoice needs a retry.
+            error.Costs = costs;
+            throw;
+        }
         catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException
             or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

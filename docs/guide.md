@@ -124,7 +124,11 @@ Winkdeck checks the directories linked to the account. For Visual Studio credits
 
 For [Visual Studio offers](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/understand-cost-mgt-data), Cost Management shows usage before credits. The amount due can be lower.
 
-The large amount shows this month’s estimated cost in the subscription’s billing currency. Each day stacks costs by the Azure **Project** tag. Untagged charges use their resource group, or **Unassigned** if neither is available. Hover for the total, or tap a day to see each project’s name, color and cost. Use the arrows to move between days. Credits extend below the baseline. Azure uses UTC calendar months and Winkdeck checks for updates every 30 minutes.
+The large amount shows this month’s estimated cost in the subscription’s billing currency. Each day stacks costs by the Azure **Project** tag. Untagged charges use their resource group, or **Unassigned** if neither is available. Hover for the total, or tap a day to see each project’s name, color and cost. Use the arrows to move between days. Credits extend below the baseline.
+
+Winkdeck checks costs every four hours and when a new UTC calendar month starts. Open **Settings > Azure** to see when the data was updated or to refresh it manually. A small indicator appears in the header during a refresh. If Azure asks Winkdeck to wait, the card keeps the last chart and marks it **Saved**. Settings shows when Winkdeck will retry. The wait applies to manual refreshes too.
+
+Windows protects the saved chart and retry time for your user account. Both survive a restart. Switching accounts or subscriptions, or disconnecting Azure, clears the saved data. Hiding the card pauses requests.
 
 The bottom row shows the bill for the previous month, including paid invoices. If [Azure Billing](https://learn.microsoft.com/en-us/rest/api/billing/invoices/list-by-billing-subscription) has no matching invoice or your account can only read [Cost Management](https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage), the row says **cost** and shows the previous month’s usage charges.
 
