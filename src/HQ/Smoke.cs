@@ -955,6 +955,10 @@ internal sealed partial class MainWindow
                     Sample(normalSample with { Processor = new(Enumerable.Range(0,24).Select(i => (i * 31.0) % 100).ToArray(),
                         4.38, 123, new("Long application name for layout testing", 23)) });
                     await CaptureAt(_frames[5], "detail-narrow", _boxes[5].Width, _boxes[5].Height, 370);
+                    if (!_detailApp!.IsTextTrimmed || _detailAmount!.IsTextTrimmed ||
+                        _detailAmount.TransformToVisual(_detailHost).TransformPoint(new(_detailAmount.ActualWidth, 0)).X >=
+                        Canvas.GetLeft(_snapshotButtons[0]))
+                        throw new Exception("A long app name must leave the rate and snapshot switch clear");
                     await Press(_detailHost!, "Back to System");
                     Sample(normalSample);
                 }
@@ -1069,6 +1073,8 @@ internal sealed partial class MainWindow
             var fullStrip = _boxes[5];
             await Press(_panels[5], "Open Network");
             if (_detailPopup == null || !Listening || _boxes[5] != fullStrip) throw new Exception("Strip detail interrupted captions");
+            if (Canvas.GetLeft(_detailPopup) < _boxes[0].X + _boxes[0].Width)
+                throw new Exception("Strip detail covered caption controls");
             await Capture("detail-strip", 280);
             await Press(_detailHost!, "Back to System");
             if (_detailPopup != null || !Listening) throw new Exception("Strip detail did not close");

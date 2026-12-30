@@ -4,6 +4,19 @@ static class SystemDetailTests
 {
     public static void Verify(Action<bool, string> check)
     {
+        for (int mask = 0; mask < 1 << Layout.Count; mask++)
+        {
+            var prefs = new Preferences();
+            for (int j = 0; j < Layout.Count; j++) prefs.Tiles[j].Enabled = j is 0 or 5 || (mask & 1 << j) != 0;
+            var layout = Layout.Arrange(prefs.Tiles, true);
+            foreach (double center in new double[] { 260, 740, 1360 })
+            {
+                var popup = Layout.SystemPopup(layout, center);
+                check(popup.Width >= 345 && popup.Height >= 244 && popup.X >= 18 && popup.X + popup.Width <= 1902 &&
+                    popup.Y + popup.Height <= 704 && !popup.Intersects(layout[5]) &&
+                    (layout.Count == 2 ? popup.Y >= layout[0].Y + 132 : !popup.Intersects(layout[0])), "preserve caption controls");
+            }
+        }
         var start = DateTimeOffset.UnixEpoch;
         Metrics Point(double t, double cpu = 1, double gpu = 2, double mem = 4, double down = 8, double up = 2) =>
             new(cpu, gpu, mem, down, up, "A") { At = start.AddSeconds(t) };

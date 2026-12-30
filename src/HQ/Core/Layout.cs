@@ -14,6 +14,17 @@ public static partial class Layout
     public const int DimmerExpansion = 348;
     public static string Time(DateTime now) => now.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
     public static int Mask(Tile[] tiles) => Enumerable.Range(0, Count).Sum(i => tiles[i].Enabled ? 1 << i : 0);
+    public static Box SystemPopup(Dictionary<int, Box> boxes, double center)
+    {
+        var captions = boxes[0];
+        var slot = boxes.Where(p => p.Key != 0 && p.Key != 5 && p.Value.Y == captions.Y)
+            .Select(p => p.Value).OrderBy(p => Math.Abs(p.X + p.Width / 2d - center)).FirstOrDefault();
+        // Prefer a single adjacent card. With only captions on screen, keep
+        // the source picker and Stop accessible above the detail view.
+        if (slot.Area == 0)
+            return new((int)Math.Clamp(center - 221, 18, 1460), captions.Y + 132, 442, 296);
+        return slot with { Width = Math.Min(slot.Width, 520), Height = Math.Min(slot.Height, 336) };
+    }
     const int Gap = 16, Span = 1884, Base = 345, Top = 84, Height = 620;
     public const int MinHeight = 244;
     static int Limit(double x, int min, int max) => Math.Clamp((int)Math.Round(x), min, max);

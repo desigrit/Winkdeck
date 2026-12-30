@@ -110,15 +110,18 @@ internal sealed partial class MainWindow
         _detailKind = kind;
         _peak = false;
         var host = _detailHost = new Canvas();
-        double w = _compact ? 440 : box.Width, h = _compact ? 294 : box.Height;
+        double w = box.Width, h = box.Height;
         if (_compact)
         {
             double cx = box.X + Canvas.GetLeft(source) + source.Width / 2;
+            var area = Layout.SystemPopup(_boxes, cx);
+            w = area.Width - 2;
+            h = area.Height - 2;
             _detailPopup = _board.At(new Border
             {
                 Background = Brush(Card), BorderBrush = Brush(EdgeColor), BorderThickness = new(1),
                 CornerRadius = new(32), Child = host
-            }, Math.Clamp(cx - w / 2, 12, 1920 - w - 14), box.Y + box.Height + 7, w + 2, h + 2);
+            }, area.X, area.Y, area.Width, area.Height);
             host.Width = w;
             host.Height = h;
             Canvas.SetZIndex(_detailPopup, 15);
@@ -237,10 +240,12 @@ internal sealed partial class MainWindow
         var size = new Size(double.PositiveInfinity, 44);
         _detailAmount.Measure(size);
         _detailApp.Measure(size);
-        double room = _detailLabel.Width;
+        // Label() gives the enclosing Grid a width. The inner TextBlock uses
+        // Auto (NaN), which would silently disable the clamp for long names.
+        double room = ((Grid)_detailLabel.Parent).Width;
         var appBox = (Grid)_detailApp.Parent;
         var amountBox = (Grid)_detailAmount.Parent;
-        double valueWidth = _detailAmount.DesiredSize.Width;
+        double valueWidth = Math.Ceiling(_detailAmount.DesiredSize.Width);
         appBox.Width = Math.Clamp(_detailApp.DesiredSize.Width + 2, 0, Math.Max(0, room - valueWidth - 7));
         Canvas.SetLeft(amountBox, appBox.Width + 6);
         amountBox.Width = valueWidth + 1;
