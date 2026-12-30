@@ -95,7 +95,7 @@ internal sealed partial class MainWindow
         if (place == null || _forecast == null)
         {
             c.Heading(Mark.Cloud, "Weather", w);
-            Empty(c, b, place == null ? "Choose your forecast location" : _weatherStatus, place == null ? "Choose city" : "Weather settings", 2, "\uE753");
+            Empty(c, b, place == null ? "Choose your forecast location" : _weatherStatus, place == null ? "Choose city" : "Weather settings", WeatherPage, "\uE753");
             return;
         }
         var f = _forecast;

@@ -160,6 +160,8 @@ internal sealed partial class MainWindow
         {
             Task Press(Canvas parent, string name) =>
                 InvokeButton(parent.Children.OfType<Button>().First(b => AutomationProperties.GetName(b) == name));
+            IEnumerable<Button> Options() => _options!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<Button>());
+            Task Option(string name) => InvokeButton(Options().Single(b => AutomationProperties.GetName(b) == name));
             async Task InvokeButton(Button button)
             {
                 var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
@@ -307,8 +309,10 @@ internal sealed partial class MainWindow
                     throw new Exception("GitHub, System style or history interval lost");
                 if (_boxes.Values.Count(b => b.Y == 84) != 3 || _boxes.Count != 8)
                     throw new Exception("Saved three and five split was lost on restart");
-                if (_prefs.Brightness != 48 || Math.Abs(_shadeLayer.Opacity - .52) > .005 || !_prefs.Animations)
-                    throw new Exception("Brightness or motion preference lost on restart");
+                if (_prefs.Brightness != 48 || Math.Abs(_shadeLayer.Opacity - .52) > .005 || !Motion)
+                    throw new Exception("Brightness or animation default lost on restart");
+                if (_prefs.FullScreen || AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen)
+                    throw new Exception("Windowed startup preference lost on restart");
                 if (_azure.Statement is not { Projects.Length: 3, Invoiced: true } restored ||
                     restored.Daily[0] != 4.99m || restored.Projects[0].Name != "Studio" ||
                     !AzurePaused || _azure.ShouldRead(DateTimeOffset.UtcNow, true))
@@ -370,10 +374,13 @@ internal sealed partial class MainWindow
             _modelInfo = _modelInfo.Select(s => s with { Ready = false }).ToArray();
             if (_panels[0].Children.OfType<Button>().Count() != 4) throw new Exception("Dashboard controls");
             await Press(_bar, "Settings");
-            await Press(_settings!, "Captions");
+            await Press(_settings!, "Live captions");
             if (_page != CaptionPage) throw new Exception("Model picker");
-            await Press((Canvas)_options!.Children[5], "Whisper Small, 490 MB");
+            await Option("Whisper Small, 490 MB");
             if (_prefs.Model != "small") throw new Exception("Remember model selection");
+            if (Options().Count() != SpeechModels.All.Length ||
+                Options().Any(b => b.TransformToVisual(_stage).TransformPoint(new Point(0, b.Height)).Y > 671))
+                throw new Exception("Speech model options must fit without scrolling");
             await Capture("captions");
             HideSettings();
             await Press(_panels[0], "Listen");
@@ -531,10 +538,12 @@ internal sealed partial class MainWindow
             Layout.Resize(Tiles, 5, false, 750); PreviewResize();
             await Press(_bar, "Save layout");
             var staggered = _boxes;
-            await Press(_bar, "Settings"); await Capture("settings");
-            await Press((Canvas)_options!.Children[5], "System medium");
+            await Press(_bar, "Settings");
+            await Press(_settings!, "System");
+            await Capture("settings");
+            await Press(_tileHeader!, "System medium");
             if (Tiles[5].Manual) throw new Exception("Preset must clear manual size");
-            await Press((Canvas)_options!.Children[5], "Restore System manual size");
+            await Press(_tileHeader!, "Restore System manual size");
             if (!_boxes.SequenceEqual(staggered)) throw new Exception("Undo lost manual dimensions");
             _prefs.Tiles[4].Enabled = false; Relayout(); HideSettings(); await Capture("five");
             _prefs.Tiles[4].Enabled = true; Relayout();
@@ -542,8 +551,43 @@ internal sealed partial class MainWindow
             await Press(_panels[4], "Show the next four days");
             if (!_days) throw new Exception("Forecast row");
             _palette = "groups/1"; LightsTile(); await Capture("palette");
-            for (int i = 1; i < 4; i++) { Settings(i); await Task.Delay(100); }
-            await Press(_settings!, "Display");
+            await Press(_bar, "Settings");
+            for (int i = 0; i < Layout.Count; i++)
+            {
+                if (i == HomePage) _prefs.HueKey = Preferences.Protect("smoke");
+                await Press(_settings!, Layout.Titles[i]);
+                if (_page != i || _tileHeader == null || _preview == null)
+                    throw new Exception("Missing inspector for " + Layout.Titles[i]);
+                if (!_settings!.Children.OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Tiles") ||
+                    _settings.Children.OfType<Button>().Any(b => AutomationProperties.GetName(b) is "Devices" or "Connections"))
+                    throw new Exception("Unexpected Inspector tabs");
+                string? fieldName = i switch
+                {
+                    HomePage => "Bridge IPv4 address", MediaPage => "Port", Layout.Shelly => "Plug IPv4 address",
+                    WeatherPage => "City or postal code", Layout.GitHub => "owner/repository", _ => null
+                };
+                if (fieldName != null && !_options!.Children.OfType<Canvas>().SelectMany(r => r.Children.OfType<TextBox>())
+                    .Any(t => AutomationProperties.GetName(t) == fieldName)) throw new Exception("Missing " + fieldName);
+                if (_boxes.TryGetValue(i, out var pos))
+                {
+                    var card = _frames[i].TransformToVisual(_stage).TransformBounds(new(0, 0, pos.Width, pos.Height));
+                    if (card.Left < 1210 || card.Right > 1892 || card.Top < 107 || card.Bottom > 691)
+                        throw new Exception("Preview bounds for " + Layout.Titles[i] + ": " + card);
+                }
+                await Capture($"inspector-{i}", 230);
+                if (i == HomePage)
+                {
+                    if (_palette != null) throw new Exception("Palette obscured Home preview");
+                    await Option("Hue Bridge");
+                    if (Options().Single(b => AutomationProperties.GetName(b) == "Pair").ActualHeight < 48)
+                        throw new Exception("Bridge connection is not reachable");
+                    _prefs.HueKey = "";
+                }
+            }
+            await Press(_settings!, "App preferences");
+            await Press(_settings!, "Tiles");
+            if (_page != Layout.Azure) throw new Exception("Lost the last inspected tile");
+            await Press(_settings!, "App preferences");
             var system = _root.ActualTheme;
             async Task Pick(ThemeMode choice, ElementTheme expected)
             {
@@ -648,7 +692,7 @@ internal sealed partial class MainWindow
             BuildStatus("failure");
             await Capture("branch-failed", 320);
             if (_branchFlow?.Finishing != true) throw new Exception("No failure transition");
-            Ui.Animations = _prefs.Animations = false;
+            Ui.Animations = false; // Exercise the reduced-motion rendering path in isolation.
             SeedPower(1000); UpdatePower();
             if (_powerEdge == null || _powerEdge.Moving || _powerEdge.Tone != PowerTone.At(900))
                 throw new Exception("Static high power color");
@@ -662,7 +706,7 @@ internal sealed partial class MainWindow
             if (_powerEdge != null || _powerLive!.Visibility == Visibility.Visible)
                 throw new Exception("Stale Shelly glow while offline");
             _powerMessage = ""; SeedPower(684);
-            Ui.Animations = _prefs.Animations = true; GitHubTile();
+            Ui.Animations = true; GitHubTile();
             UpdatePower();
             await Task.Delay(360);
             ApplyBuilds(null, "Offline");
@@ -683,26 +727,27 @@ internal sealed partial class MainWindow
             await Press(_bar, "Settings");
             await Press(_settings!, "System");
             if (_page != SystemPage) throw new Exception("Missing System settings");
-            Task SystemChoice(int row, string name) => Press((Canvas)_options!.Children[row], name);
             foreach (var seconds in MeterRanges.Seconds)
             {
-                await SystemChoice(7, MeterRanges.Label(seconds));
+                await Option(MeterRanges.Label(seconds));
                 if (_prefs.MeterSeconds != seconds) throw new Exception("System range");
             }
-            await SystemChoice(7, "60 s");
-            await SystemChoice(5, "Network");
+            await Option("60 s");
+            await Option("Network");
             if (_prefs.Meters[2]) throw new Exception("Network toggle");
-            await SystemChoice(5, "Network");
-            await SystemChoice(0, "Show System, on");
+            await Option("Network");
+            await Press(_tileHeader!, "Show System, on");
             if (_boxes.ContainsKey(5)) throw new Exception("System still enabled");
-            await SystemChoice(0, "Show System, off");
+            await Press(_tileHeader!, "Show System, off");
             foreach (var (name, style) in new[] { ("Split flap", MeterStyle.SplitFlap), ("Tuning scale", MeterStyle.TuningScale),
                          ("Ridgelines", MeterStyle.Ridgelines), ("Classic", MeterStyle.Classic), ("Tide", MeterStyle.Tide) })
             {
-                await SystemChoice(2, name);
+                await Option(name);
                 if (_prefs.MeterStyle != style) throw new Exception("System style " + style);
             }
             var settingsShot = await Capture("system-settings", 520);
+            if (_systemFace == null || _board.RenderTransform is not CompositeTransform { ScaleX: > 1 } ||
+                _systemPreviews.Count != 1) throw new Exception("Missing active tile or caption bar preview");
             // Both gold features must render on the dark face in Settings.
             int goldPixels = 0;
             for (int y = 17; y < 73; y++)
@@ -928,7 +973,10 @@ internal sealed partial class MainWindow
             await Capture("azure-backoff-settings", 200);
             _azure = beforeThrottle; ShowAzure();
             await Capture("azure-settings");
-            await Press(_options!.Children.OfType<Canvas>().ElementAt(2), "Visual Studio Enterprise");
+            await Option("Use directory ID");
+            if (Options().Single(b => AutomationProperties.GetName(b) == "Use directory").ActualHeight < 48)
+                throw new Exception("Azure directory input not revealed");
+            await Option("Visual Studio Enterprise");
             if (_prefs.AzureTenant != directory.Id || _prefs.AzureSubscription != _subscriptions[1].Id ||
                 _azure.Statement != null || _prefs.AzureCache != null)
                 throw new Exception("Subscription didn’t retain its Azure directory");
@@ -1085,19 +1133,41 @@ internal sealed partial class MainWindow
             await Press(_bar, "Save layout");
             await Capture("reordered");
             await Press(_bar, "Settings");
-            await Press(_settings!, "Devices");
+            await Press(_settings!, "Now playing");
             var field = _options!.Children.OfType<Canvas>().SelectMany(r => r.Children.OfType<TextBox>())
                 .Single(t => AutomationProperties.GetName(t) == "Port");
             field.Text = "65536";
-            await Press(_settings!, "Done");
-            if (_page != 3 || _settings == null) throw new Exception("Unsaved device settings");
+            await Press(_settings!, "Home");
+            if (_page != MediaPage || _settings == null) throw new Exception("Unsaved VLC edits on tile switch");
             await Press(_settings, "Discard");
-            if (_settings != null || _prefs.VlcPort != 8080) throw new Exception("Discard device edits");
+            if (_page != HomePage || _prefs.VlcPort != 8080) throw new Exception("Discard VLC edits");
+            await Press(_settings!, "Shelly plug");
+            var ip = _options!.Children.OfType<Canvas>().SelectMany(r => r.Children.OfType<TextBox>())
+                .Single(t => AutomationProperties.GetName(t) == "Plug IPv4 address");
+            ip.Text = "192.168.1.11";
+            await Press(_settings!, "Done");
+            if (_page != Layout.Shelly || _settings == null) throw new Exception("Unsaved plug settings");
+            await Press(_settings, "Discard");
+            if (_settings != null || _prefs.Plug == ip.Text) throw new Exception("Discard plug edits");
             await Press(_bar, "Settings");
-            await Press(_settings!, "Display");
+            await Press(_settings!, "App preferences");
             await Capture("theme-dark");
-            await Press((Canvas)_options!.Children[2], "Animations, on");
-            if (Motion || Ui.Animations) throw new Exception("Turn off animations");
+            if (!Motion || Options().Any(b => AutomationProperties.GetName(b).StartsWith("Animations")))
+                throw new Exception("Animation preference still present");
+            var modeBefore = AppWindow.Presenter.Kind;
+            if (!_prefs.FullScreen) await Option(StartFullLabel + ", off");
+            await Option(StartFullLabel + ", on");
+            if (_prefs.FullScreen || AppWindow.Presenter.Kind != modeBefore)
+                throw new Exception("Startup switch changed current presenter");
+            var preferred = _prefs.Display;
+            ToggleFull(); await Task.Delay(300);
+            if (AppWindow.Presenter.Kind == modeBefore || _prefs.FullScreen || _prefs.Display != preferred)
+                throw new Exception("F11 changed startup settings");
+            ToggleFull(); await Task.Delay(300);
+            AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(1920, 720));
+            if (AppWindow.Presenter.Kind != modeBefore || _prefs.FullScreen)
+                throw new Exception("F11 did not restore previous mode");
+            Ui.Animations = false;
             _prefs.MeterStyle = MeterStyle.Tide;
             MetersTile();
             Sample(normalSample with { Cpu = 96 });
@@ -1107,8 +1177,7 @@ internal sealed partial class MainWindow
             if (_detailFace is not { Moving: false }) throw new Exception("Unexpected motion in GPU detail");
             await Press(_detailHost!, "Back to System");
             Sample(normalSample);
-            await Press((Canvas)_options!.Children[2], "Animations, off");
-            if (!Motion || !Ui.Animations) throw new Exception("Turn on animations");
+            Ui.Animations = true;
             await Pick(ThemeMode.Light, ElementTheme.Light);
             await Capture("theme-light");
             await Pick(ThemeMode.Dark, ElementTheme.Dark);
@@ -1159,8 +1228,10 @@ internal sealed partial class MainWindow
             if (Canvas.GetTop(_toast) + _toast.Height >= _boxes[0].Y) throw new Exception("Notice overlaps the transcript");
             _toast.Show(false);
             _speech.Buffer.Apply(_speech.Buffer.Session, "status", 0, "Listening"); SpeechChanged();
-            await Press(_bar, "Settings"); await Capture("live-settings");
-            await Press((Canvas)_shade!, "Stop captions");
+            await Press(_bar, "Settings");
+            await Press(_settings!, "Live captions");
+            await Capture("live-settings");
+            await Press(_settings!, "Stop captions");
             if (Listening || _speech.Buffer.Lines.Count > 0 || _boxes[4] != balanced[0]) throw new Exception("Stop from preview");
             HideSettings();
             _prefs.Pins.RemoveRange(1, _prefs.Pins.Count - 1); LightsTile();

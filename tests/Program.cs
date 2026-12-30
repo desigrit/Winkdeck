@@ -138,9 +138,11 @@ Assert(Layout.Time(new DateTime(2026, 12, 21, 3, 3, 0)) == "3:03 AM" &&
     Layout.Time(new DateTime(2026, 12, 21, 15, 3, 0)) == "3:03 PM" &&
     Layout.Time(new DateTime(2026, 12, 21, 12, 0, 0)) == "12:00 PM" &&
     Layout.Time(new DateTime(2026, 12, 21, 0, 0, 0)) == "12:00 AM", "12-hour time");
-Assert(JsonSerializer.Deserialize<Preferences>("{}") is { Brightness: 100, Animations: true }, "existing users start at full brightness");
-Assert(JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(new Preferences { Brightness = 17, Animations = false })) is
-    { Brightness: 17, Animations: false }, "brightness and animation preferences round trip");
+Assert(JsonSerializer.Deserialize<Preferences>("{}") is { Brightness: 100 }, "existing users start at full brightness");
+var legacyMotion = JsonSerializer.Deserialize<Preferences>("""{"Brightness":17,"Animations":false,"FullScreen":false}""")!;
+Assert(!JsonSerializer.Serialize(legacyMotion).Contains("Animations") &&
+    JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(legacyMotion)) is { Brightness: 17, FullScreen: false },
+    "retire the animation option without resetting brightness or startup mode");
 for (int w = 345; w <= 1884; w++)
 {
     int columns = HomeLayout.Columns(w);

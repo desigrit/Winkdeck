@@ -36,10 +36,10 @@ public sealed class Preferences
     public string VlcPassword { get; set; } = "";
     public int VlcPort { get; set; } = 8080;
     public string Display { get; set; } = "";
+    // Keep the existing JSON key. Only the startup switch changes this preference.
     public bool FullScreen { get; set; } = true;
     public ThemeMode Theme { get; set; } = ThemeMode.System;
     public int Brightness { get; set; } = 100;
-    public bool Animations { get; set; } = true;
     public bool ModelApproved { get; set; }
     public string Model { get; set; } = "base";
     public HashSet<string> ApprovedModels { get; set; } = [];
@@ -93,6 +93,7 @@ public sealed class Preferences
             p.AzureCache = null;
         }
         p.GitHubRepo ??= "";
+        p.Display ??= "";
         if (p.GitHubRepo.Equals("desigrit/HQ", StringComparison.OrdinalIgnoreCase))
             p.GitHubRepo = "desigrit/Winkdeck";
         if (!MeterRanges.Seconds.Contains(p.MeterSeconds)) p.MeterSeconds = MeterRanges.Seconds[0];

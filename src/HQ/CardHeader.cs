@@ -20,8 +20,9 @@ internal static class CardHeader
         c.Label(title, start, 13, width - start - reserve, 40, 22, Muted, strong: true);
     }
 
-    static Viewbox Symbol(Mark mark)
+    internal static Viewbox Symbol(Mark mark, string? color = null)
     {
+        color ??= Muted;
         var drawing = new Canvas { Width = 24, Height = 24 };
         var path = new PathGeometry();
         PathFigure part = new();
@@ -34,7 +35,7 @@ internal static class CardHeader
         void Curve(double x1, double y1, double x2, double y2, double x, double y) =>
             part.Segments.Add(new BezierSegment { Point1 = new(x1, y1), Point2 = new(x2, y2), Point3 = new(x, y) });
         void Oval(double x, double y, double width, double height) =>
-            drawing.At(new Ellipse { Stroke = Brush(Muted), StrokeThickness = 1.8 }, x, y, width, height);
+            drawing.At(new Ellipse { Stroke = Brush(color), StrokeThickness = 1.8 }, x, y, width, height);
         switch (mark)
         {
             case Mark.Branch:
@@ -66,7 +67,7 @@ internal static class CardHeader
         }
         drawing.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
         {
-            Data = path, Stroke = Brush(Muted), StrokeThickness = 1.8,
+            Data = path, Stroke = Brush(color), StrokeThickness = 1.8,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round
         });

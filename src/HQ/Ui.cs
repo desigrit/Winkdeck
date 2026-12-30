@@ -178,10 +178,25 @@ internal static partial class Ui
     public static Border Round(string bg, double radius = 18) => new() { Background = Brush(bg), CornerRadius = new(radius) };
     public static Button Switch(string label, bool state, Action toggle)
     {
-        var btn = Btn(label, toggle, iconOnly: true, bg: Clear);
-        var track = new Grid { Width = 60, Height = 34, Background = Brush(state ? Teal : Muted), CornerRadius = new(18) };
-        track.Children.Add(new Ellipse { Height = 26, Width = 26, Fill = Brush(state && Dark ? Black : White), HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new(4, 0, 4, 0) });
-        btn.Content = track; btn.Named(label + (state ? ", on" : ", off")); return btn;
+        var btn = Btn(label, () => { }, iconOnly: true, bg: Clear);
+        var track = new Grid { Width = 60, Height = 34, CornerRadius = new(18) };
+        var thumb = new Ellipse { Height = 26, Width = 26, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(4, 0, 4, 0) };
+        track.Children.Add(thumb);
+        btn.Content = track;
+        void Paint(bool animate)
+        {
+            btn.Named(label + (state ? ", on" : ", off"));
+            AutomationProperties.SetItemStatus(btn, state ? "On" : "Off");
+            track.Background = Brush(state ? Teal : Muted);
+            thumb.Fill = Brush(state && Dark ? Black : White);
+            double x = state ? 26 : 0;
+            var slide = new TranslateTransform { X = x };
+            thumb.RenderTransform = slide;
+            if (animate && Animations) Animate(slide, "X", 26 - x, x, 185);
+        }
+        Paint(false);
+        btn.Click += (_, _) => { state = !state; Paint(true); toggle(); };
+        return btn;
     }
     public static void Animate(DependencyObject obj, string property, double from, double to, int duration = 340)
     {

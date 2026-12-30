@@ -1,4 +1,3 @@
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Hosting;
 using System.Numerics;
@@ -7,20 +6,15 @@ namespace HQ;
 
 internal sealed partial class MainWindow
 {
-    Canvas? _settings;
-    int _page, _searchId;
+    // Inspector pages use the tile IDs, including direct links from the dashboard.
+    const int CaptionPage = 0, HomePage = 1, MediaPage = 2, WeatherPage = 4, SystemPage = 5,
+        AzurePage = Layout.Azure, AppPage = Layout.Count;
+    Canvas? _settings, _tileHeader, _preview;
+    int _page, _searchId, _lastTile = SystemPage;
     StackPanel? _options;
-    UIElement? _shade;
-    const int CaptionPage = 5, AzurePage = 6, SystemPage = 7;
-    static readonly (string Title, int Width)[] Pages =
-    [
-        ("Tiles", 68), ("Lights", 83), ("Weather", 104), ("Devices", 96),
-        ("Display", 93), ("Captions", 108), ("Azure", 80), ("System", 94)
-    ];
     ModelStatus[] _modelInfo = [];
     bool _readingCatalog, _catalogFailed;
     string? _shownDevice;
-    TextBlock? _previewLabel;
     Button? _previewStop;
     Func<Action, bool>? _deviceGuard;
     readonly Dictionary<int, Tile> _manualSizes = [];
@@ -30,101 +24,171 @@ internal sealed partial class MainWindow
         if (_settings == null || _deviceGuard?.Invoke(HideSettings) == true) return;
         _deviceGuard = null; _manualSizes.Clear();
         DisposeSystemPreviews();
-        _stage.Children.Remove(_settings); _settings = null; _options = null;
-        if (_shade != null) _stage.Children.Remove(_shade);
-        _shade = null; _previewLabel = null; _previewStop = null; PlaceNotice();
-        _board.IsHitTestVisible = true; _board.RenderTransform = null; _searchId++;
-        if (Motion)
-        {
-            var transform = new CompositeTransform(); _board.RenderTransform = transform;
-            Animate(transform, "ScaleX", .56, 1); Animate(transform, "ScaleY", .56, 1);
-            Animate(transform, "TranslateX", 810, 0); Animate(transform, "TranslateY", 164, 0);
-        }
+        _stage.Children.Remove(_settings);
+        _settings = _preview = _tileHeader = null;
+        _options = null; _previewStop = null; _searchId++;
+        _board.Clip = null; _board.RenderTransform = null;
+        PreviewScaleChanged?.Invoke();
+        _board.IsHitTestVisible = true;
+        PlaceNotice(); Arrive(_board);
+        _bar.Children.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == "Settings")?.Focus(FocusState.Programmatic);
         Save();
     }
+
     void Settings(int page)
     {
         if (_draft != null || _deviceGuard?.Invoke(() => Settings(page)) == true) return;
-        CloseQuickPanel();
-        if (_dimming) SetDimmer(false);
-        _deviceGuard = null;
-        bool switched = page != _page;
-        _page = page;
-        bool open = _settings == null;
-        if (open)
+        bool opening = _settings == null, switched = _page != page;
+        if (opening)
         {
+            CloseQuickPanel();
+            if (_dimming) SetDimmer(false);
+            if (_detailHost != null) CloseResource();
+            if (_palette != null) { _palette = null; LightsTile(); }
             _board.IsHitTestVisible = false;
-            var transform = new CompositeTransform { ScaleX = .56, ScaleY = .56, TranslateX = 810, TranslateY = 164 };
-            _board.RenderTransform = transform;
-            if (Motion)
-            {
-                Animate(transform, "ScaleX", 1, .56); Animate(transform, "ScaleY", 1, .56);
-                Animate(transform, "TranslateX", 0, 810); Animate(transform, "TranslateY", 0, 164);
-            }
-            var overlay = new Canvas { Background = Brush(Clear) }; _shade = overlay;
-            overlay.Tapped += (_, e) =>
-            {
-                if (_stopButton is { } stop && Listening)
-                {
-                    var p = e.GetPosition(stop);
-                    if (p.X >= 0 && p.X < stop.ActualWidth && p.Y >= 0 && p.Y < stop.ActualHeight)
-                    {
-                        e.Handled = true; StopListening(); return;
-                    }
-                }
-                HideSettings();
-            };
-            _stage.At(overlay, 786, 0, 1134, 720);
-            _previewLabel = overlay.Label("Live preview", 27, 84, 1000, 52, 25, Muted, true);
+            foreach (var frame in _frames) frame.RenderTransform = null;
         }
+        else _stage.Children.Remove(_settings!);
+        DisposeSystemPreviews();
+        _deviceGuard = null; _preview = _tileHeader = null;
+        _searchId++;
+        _page = page;
+        if (page != AppPage) _lastTile = page;
+        var panel = _settings = _stage.At(new Canvas
+        {
+            Background = Brush(Clear), TabFocusNavigation = KeyboardNavigationMode.Cycle
+        }, 0, 0, 1920, 720);
+        SettingsMark(panel, opening);
+        panel.Label("Settings", 98, 11, 320, 70, 39, Ink, true);
+        panel.At(Round(Dark ? "1D1F23" : Card, 36), 722, 12, 476, 70);
+        void Tab(string title, int destination, double x, double width)
+        {
+            bool selected = page == destination;
+            var tab = panel.At(Btn(title, () => { if (!selected) Settings(destination); }, size: 23,
+                bg: selected ? Pad : Clear, color: selected ? Ink : Muted), x, 18, width, 58);
+            tab.CornerRadius = new(29);
+            AutomationProperties.SetItemStatus(tab, selected ? "Selected" : "");
+        }
+        Tab("Tiles", _lastTile, 728, 160);
+        Tab("App preferences", AppPage, 894, 298);
+        _previewStop = panel.At(Btn("Stop captions", StopListening, "\uE71A", 21, Pad), 1438, 16, 240, 62);
+        _previewStop.Show(Listening);
+        var done = panel.At(Btn("Done", HideSettings, "\uE73E", 25, Accent, Black), 1716, 14, 172, 66);
+        done.CornerRadius = new(33);
+        _options = new StackPanel { Spacing = 9, Padding = new(0, 3, 0, 14) };
+        if (page == AppPage) AppPreferences(panel);
         else
         {
-            DisposeSystemPreviews();
-            _stage.Children.Remove(_settings!);
+            TileRail(panel);
+            panel.At(Round(Card, 30), 402, 108, 778, 582);
+            _tileHeader = panel.At(new Canvas(), 436, 129, 710, 151);
+            TileHeader(page);
+            _preview = panel.At(new Canvas { Background = Brush(Clear) }, 1214, 108, 674, 582);
+            _preview.Tapped += (_, e) =>
+            {
+                if (_page != CaptionPage || !Listening || _stopButton is not { } stop) return;
+                var p = e.GetPosition(stop);
+                if (p.X >= 0 && p.X < stop.ActualWidth && p.Y >= 0 && p.Y < stop.ActualHeight)
+                {
+                    e.Handled = true; StopListening();
+                }
+            };
+            panel.At(Scroll(_options), 436, 286, 733, 385);
+            switch (page)
+            {
+                case CaptionPage: CaptionSettings(); break;
+                case HomePage: LightSettings(); break;
+                case MediaPage: MediaSettings(); break;
+                case Layout.Shelly: PlugSettings(); break;
+                case WeatherPage: WeatherSettings(); break;
+                case SystemPage: SystemSettings(); break;
+                case Layout.GitHub: GitHubSettings(); break;
+                case AzurePage: AzureSettings(); break;
+            }
         }
-        _searchId++;
-        if (_previewLabel != null) _previewLabel.Foreground = Brush(Muted);
-        if (_shade is Canvas preview)
-        {
-            if (_previewStop != null) preview.Children.Remove(_previewStop);
-            _previewStop = preview.At(Btn("Stop captions", StopListening, size: 22, bg: Accent, color: Black), 898, 80, 204, 60);
-            _previewStop.Show(Listening);
-        }
-        var panel = new Canvas { Background = Brush(Card) };
-        _settings = _stage.At(panel, 0, 0, 780, 720);
         PlaceNotice();
-        SettingsMark(panel, open);
-        panel.Label("Winkdeck settings", 94, 13, 500, 65, 38, Ink, true);
-        panel.At(Btn("Done", HideSettings, size: 23, bg: Ink, color: Bg), 615, 18, 132, 55);
-        int left = 20;
-        for (int i = 0; i < Pages.Length; i++)
-        {
-            int index = i;
-            var (title, width) = Pages[i];
-            var tab = panel.At(Btn(title, () => { if (index != _page) Settings(index); },
-                size: 20, bg: page == i ? Ink : Clear, color: page == i ? Bg : Muted), left, 90, width, 53);
-            AutomationProperties.SetItemStatus(tab, page == i ? "Selected" : "");
-            left += width + 2;
-        }
-        _options = new StackPanel { Spacing = 10, Padding = new(0, 4, 0, 24) };
-        panel.At(Scroll(_options), 30, 156, 735, 564);
-        switch (page)
-        {
-            case 0: TileSettings(); break;
-            case 1: LightSettings(); break;
-            case 2: WeatherSettings(); break;
-            case 3: DeviceSettings(); break;
-            case 4: DisplaySettings(); break;
-            case CaptionPage: CaptionSettings(); break;
-            case AzurePage: AzureSettings(); break;
-            case SystemPage: SystemSettings(); break;
-        }
-        if (open && Motion)
-        {
-            var tx = new TranslateTransform(); panel.RenderTransform = tx; Animate(tx, "X", -160, 0);
-            Animate(panel, "Opacity", 0, 1, 210);
-        }
+        PositionPreview();
+        if (opening) Arrive(panel);
         else if (switched) Arrive(_options);
+        // Keyboard navigation stays inside the visible settings surface.
+        var target = page == AppPage ? "App preferences" : Layout.Titles[page];
+        panel.Children.OfType<Button>().First(b => AutomationProperties.GetName(b) == target)
+            .Focus(FocusState.Programmatic);
+    }
+
+    static FrameworkElement TileIcon(int id, string color) => id switch
+    {
+        CaptionPage => Wave(false, color),
+        HomePage => CardHeader.Symbol(Mark.Bulb, color),
+        MediaPage => Icon("\uE8D6", 27, color),
+        Layout.Shelly => CardHeader.Symbol(Mark.Plug, color),
+        WeatherPage => Icon("\uE706", 27, color),
+        SystemPage => Art(new MotionArt.SystemMeter { Color_FFFFFF = Brush(color).Color }, 28, 28),
+        Layout.GitHub => CardHeader.Symbol(Mark.Branch, color),
+        AzurePage => CardHeader.Symbol(Mark.Cloud, color),
+        _ => throw new ArgumentOutOfRangeException(nameof(id))
+    };
+
+    void TileRail(Canvas panel)
+    {
+        panel.At(Round(Dark ? "1D1F23" : Card, 30), 30, 108, 346, 582);
+        int slot = 0;
+        foreach (int id in Layout.Order(_prefs.Tiles))
+        {
+            bool selected = _page == id;
+            var option = panel.At(Btn(Layout.Titles[id], () => { if (!selected) Settings(id); },
+                bg: selected ? Pad : Clear), 42, 120 + 70 * slot++, 322, 66);
+            option.CornerRadius = new(19);
+            string tint = Dark ? Accent : "865C00";
+            var cell = new Canvas { Width = 322, Height = 66, IsHitTestVisible = false };
+            cell.At(TileIcon(id, selected ? tint : Muted), 21, 19, 28, 28);
+            cell.Label(Layout.Titles[id], 67, 0, 212, 66, 24, _prefs.Tiles[id].Enabled || selected ? Ink : Muted, selected);
+            if (selected) cell.At(new Ellipse { Fill = Brush(tint) }, 291, 28, 10, 10);
+            else if (!_prefs.Tiles[id].Enabled) cell.At(Icon("\uED1A", 19, Muted), 283, 18, 26, 30);
+            option.Content = cell;
+            AutomationProperties.SetItemStatus(option, selected ? "Selected" : _prefs.Tiles[id].Enabled ? "" : "Hidden");
+        }
+    }
+
+    // Show only the actual selected card. The clip is in dashboard coordinates
+    // and is transformed with the card, so no snapshot, second feed or polling is needed.
+    void PositionPreview()
+    {
+        _board.RenderTransform = null;
+        _board.Clip = new RectangleGeometry { Rect = new(0, 0, 0, 0) };
+        if (_preview is not { } pane) { PreviewScaleChanged?.Invoke(); return; }
+        pane.Children.Clear();
+        DisposeSystemPreviews();
+        if (!_boxes.TryGetValue(_page, out var b))
+        {
+            PreviewScaleChanged?.Invoke();
+            pane.At(TileIcon(_page, Muted), 310, 214, 54, 54);
+            pane.Label("Hidden from dashboard", 0, 285, 674, 52, 27, Ink, true, TextAlignment.Center);
+            pane.Label("Turn on " + Layout.Titles[_page] + " to see a live preview.", 0, 340, 674, 40, 21, Muted, align: TextAlignment.Center);
+            return;
+        }
+        bool strip = _page == SystemPage && !_compact;
+        double area = strip ? 402 : 545;
+        double scale = Math.Min(1.42, Math.Min(660d / b.Width, (area - 54) / b.Height));
+        double top = (area - b.Height * scale + 54) / 2;
+        _board.Clip = new RectangleGeometry { Rect = new(b.X, b.Y, b.Width, b.Height) };
+        _board.RenderTransform = new CompositeTransform
+        {
+            ScaleX = scale, ScaleY = scale,
+            TranslateX = Canvas.GetLeft(pane) + (674 - b.Width * scale) / 2 - b.X * scale,
+            TranslateY = Canvas.GetTop(pane) + top - b.Y * scale
+        };
+        PreviewScaleChanged?.Invoke();
+        pane.Label("Live preview", 8, top - 53, 345, 42, 23, Muted, true);
+        var tile = _prefs.Tiles[_page];
+        string size = tile.Manual ? "Manual" : new[] { "Small", "Medium", "Large" }[tile.Size];
+        pane.Label(_page == SystemPage && _compact ? "During live captions" : size, 355, top - 53, 312, 42, 21, Muted, align: TextAlignment.Right);
+        if (!strip) return;
+        pane.Label("During live captions", 8, 427, 550, 43, 23, Muted, true);
+        var host = new Canvas { Width = 1408 - Layout.StripControls, Height = 96 };
+        var bar = pane.At(new Viewbox { Child = host, IsHitTestVisible = false }, 7, 483, 660, 71);
+        bar.Named("System top bar preview");
+        SystemPreview(host, _prefs.MeterStyle, true);
     }
 
     void SettingsMark(Canvas panel, bool opening)
@@ -165,96 +229,89 @@ internal sealed partial class MainWindow
         t.TextWrapping = TextWrapping.Wrap; t.Margin = new(3, title ? 8 : 0, 20, 4);
         _options!.Children.Add(t); return t;
     }
-    void TileSettings()
+    void TileHeader(int id)
     {
-        var normal = Layout.Arrange(_prefs.Tiles, pins: _prefs.Pins.Count);
-        foreach (int id in Layout.Order(_prefs.Tiles))
+        var row = _tileHeader!;
+        row.Children.Clear();
+        var t = _prefs.Tiles[id];
+        string title = Layout.Titles[id];
+        row.At(TileIcon(id, Muted), 2, 13, 32, 32);
+        row.Label(title, 50, 0, 510, 58, 32, Ink, true);
+        row.Label("Size", 3, 71, 135, 60, 23, Ink, true);
+        if (t.Manual)
         {
-            int i = id;
-            var t = _prefs.Tiles[i]; var row = Row(64);
-            void Toggle()
-            {
-                t.Enabled = !t.Enabled;
-                if (i == 0 && !t.Enabled)
-                {
-                    _modelRequest = false;
-                    if (_speech.Buffer.Live) StopListening();
-                }
-                _palette = null;
-                if (t.Enabled && i == 4) Wake(_weatherSignal);
-                if (t.Enabled && i == 2) WakeMedia();
-                if (t.Enabled && i == Layout.GitHub) { Wake(_gitSignal); Wake(_allowanceSignal); }
-                if (i == Layout.Azure) AzureVisibility(t.Enabled);
-                Relayout(); Save(); Settings(0);
-            }
-            row.At(Switch("Show " + Layout.Titles[i], t.Enabled, Toggle), 0, 0, 74, 64);
-            row.Label(Layout.Titles[i], 94, 0, 211, t.Manual ? 38 : 64, 24, t.Enabled ? Ink : Muted, true);
-            if (t.Manual)
-            {
-                string details = normal.TryGetValue(i, out var b) ? $"Manual  ·  {b.Width} × {b.Height}" : "Manual";
-                row.Label(details, 95, 35, 277, 28, 18, Teal, true).Tabular();
-            }
-            else if (_manualSizes.TryGetValue(i, out var old))
-            {
-                var undo = row.At(Btn("Undo", () =>
-                {
-                    _prefs.Tiles[i] = old with { Enabled = t.Enabled, Position = t.Position };
-                    _manualSizes.Remove(i); Relayout(); Save(); Settings(0);
-                }, size: 18, bg: Clear, color: Teal), 304, 5, 87, 54);
-                undo.Named("Restore " + Layout.Titles[i] + " manual size");
-            }
-            row.At(Round(Pad, 33), 403, 2, 301, 60);
-            for (int j = 0; j < 3; j++)
-            {
-                int n = j; bool selected = !t.Manual && t.Size == n;
-                var preset = Btn(new[] { "S", "M", "L" }[j], () =>
-                {
-                    if (selected) return;
-                    if (t.Manual) _manualSizes[i] = t with { };
-                    t.Preset(n); Relayout(); Save(); Settings(0);
-                },
-                    size: 22, bg: selected ? Ink : Pad, color: selected ? Bg : Ink);
-                preset.Named(Layout.Titles[i] + " " + new[] { "small", "medium", "large" }[j]);
-                AutomationProperties.SetItemStatus(preset, selected ? "Selected" : "");
-                preset.IsEnabled = t.Enabled;
-                row.At(preset, 407 + 98 * j, 6, 96, 52);
-            }
+            var normal = Layout.Arrange(_prefs.Tiles, pins: _prefs.Pins.Count);
+            string details = normal.TryGetValue(id, out var b) ? $"Manual  ·  {b.Width} × {b.Height}" : "Manual";
+            row.Label(details, 92, 71, 229, 60, 19, Teal, true).Tabular();
         }
+        else if (_manualSizes.TryGetValue(id, out var old))
+        {
+            var undo = row.At(Btn("Undo", () =>
+            {
+                _prefs.Tiles[id] = old with { Enabled = t.Enabled, Position = t.Position };
+                _manualSizes.Remove(id); Relayout(); Save(); TileHeader(id);
+            }, "\uE7A7", 19, Clear, Teal), 179, 73, 130, 56);
+            undo.Named("Restore " + title + " manual size");
+        }
+        row.At(Round(Pad, 20), 330, 70, 374, 62);
+        var presets = new List<Button>();
+        for (int j = 0; j < 3; j++)
+        {
+            int n = j; bool selected = !t.Manual && t.Size == n;
+            var preset = Btn(new[] { "S", "M", "L" }[j], () =>
+            {
+                if (selected) return;
+                if (t.Manual) _manualSizes[id] = t with { };
+                t.Preset(n); Relayout(); Save(); TileHeader(id);
+            }, size: 22, bg: selected ? Ink : Pad, color: selected ? Bg : Ink);
+            preset.Named(title + " " + new[] { "small", "medium", "large" }[j]);
+            preset.CornerRadius = new(15);
+            preset.Resources["ButtonBackgroundDisabled"] = Brush(selected ? Muted : Pad);
+            preset.Resources["ButtonForegroundDisabled"] = Brush(selected ? Bg : Muted);
+            AutomationProperties.SetItemStatus(preset, selected ? "Selected" : "");
+            preset.IsEnabled = t.Enabled;
+            presets.Add(row.At(preset, 335 + 122 * j, 75, 120, 52));
+        }
+        row.At(Switch("Show " + title, t.Enabled, () =>
+        {
+            var tile = _prefs.Tiles[id];
+            tile.Enabled = !tile.Enabled;
+            foreach (var preset in presets) preset.IsEnabled = tile.Enabled;
+            if (id == CaptionPage && !tile.Enabled)
+            {
+                _modelRequest = false;
+                if (_speech.Buffer.Live) StopListening();
+            }
+            _palette = null;
+            if (tile.Enabled && id == WeatherPage) Wake(_weatherSignal);
+            if (tile.Enabled && id == MediaPage) WakeMedia();
+            if (tile.Enabled && id == Layout.GitHub) { Wake(_gitSignal); Wake(_allowanceSignal); }
+            if (id == AzurePage) AzureVisibility(tile.Enabled);
+            Relayout(); Save();
+            if (id == AzurePage) Settings(id);
+        }), 630, 0, 80, 58);
+        row.At(Round(EdgeColor, 0), 2, 149, 702, 1);
     }
+    static void Disclosure(Button toggle, bool expanded, params UIElement[] details)
+    {
+        void Display()
+        {
+            foreach (var element in details) element.Show(expanded);
+            if (toggle.Content is StackPanel stack && stack.Children[0] is FontIcon icon)
+                icon.Glyph = expanded ? "\uE70E" : "\uE70D";
+            AutomationProperties.SetItemStatus(toggle, expanded ? "Expanded" : "Collapsed");
+        }
+        Display();
+        toggle.Click += (_, _) => { expanded = !expanded; Display(); };
+    }
+
     void LightSettings()
     {
-        Hint("Philips Hue Bridge", true);
-        Hint("Press the round button on your Bridge, then tap Pair.");
-        var line = Row();
-        var ip = line.At(Field("Bridge IPv4 address", _prefs.Bridge), 0, 2, 520, 55);
-        var message = Text(_hueOffline ? "Bridge offline. Check the address and pair again." : "", 19, Muted);
-        message.TextWrapping = TextWrapping.Wrap; message.Show(_hueOffline);
-        var pair = Btn("Pair", () => { }, size: 22, bg: Ink, color: Bg);
-        line.At(pair, 538, 2, 164, 55);
-        pair.Click += async (_, _) =>
-        {
-            pair.IsEnabled = false;
-            try
-            {
-                string address = Lan.Host(ip.Text);
-                var result = await Hue.Pair(address, Lifetime);
-                if (_closed) return;
-                if (_prefs.Certificate != result.Certificate) _prefs.Pins.Clear();
-                _prefs.Bridge = address; _prefs.HueKey = Preferences.Protect(result.Key); _prefs.Certificate = result.Certificate;
-                _hueOffline = false; ConnectHue(); Save(); Relayout(); if (_page == 1 && _settings != null) Settings(1);
-                Notice("Bridge paired. Choose the favorites to show.");
-            }
-            catch (Exception e)
-            {
-                message.Text = e is ArgumentException or InvalidOperationException ? e.Message : "Couldn’t pair. Check the Bridge address and press its button again.";
-                message.Show(true);
-            }
-            finally { pair.IsEnabled = true; }
-        };
-        _options!.Children.Add(message);
-        if (_prefs.HueKey.Length == 0) return;
-        var pins = Hint($"Favorites   ·   {_prefs.Pins.Count} pinned", true);
-        Hint("Tap a light to switch it on or off. Swipe to dim or brighten it. Tap the palette for scenes and colors.");
+        if (_prefs.HueKey.Length == 0) { HueSettings(); return; }
+        var head = Row(56);
+        var pins = head.Label($"Favorites   ·   {_prefs.Pins.Count} pinned", 3, 0, 411, 56, 24, Ink, true);
+        var bridge = head.At(Btn("Hue Bridge", () => { }, "\uE70D", 20), 490, 0, 213, 55);
+        HueSettings(bridge);
         if (_home.Lights.Length == 0) Hint("Waiting for the Bridge to report lights and rooms.");
         foreach (var lamp in _home.Lights)
         {
@@ -275,6 +332,42 @@ internal sealed partial class MainWindow
             Paint();
         }
     }
+
+    void HueSettings(Button? toggle = null)
+    {
+        var settings = _settings;
+        var title = Hint("Philips Hue Bridge", true);
+        var help = Hint("Press the round button on your Bridge, then tap Pair.");
+        var line = Row();
+        var ip = line.At(Field("Bridge IPv4 address", _prefs.Bridge), 0, 2, 520, 55);
+        var message = Text(_hueOffline ? "Bridge offline. Check the address and pair again." : "", 19, Muted);
+        message.TextWrapping = TextWrapping.Wrap; message.Show(_hueOffline);
+        var pair = Btn("Pair", () => { }, size: 22, bg: Ink, color: Bg);
+        line.At(pair, 538, 2, 164, 55);
+        pair.Click += async (_, _) =>
+        {
+            pair.IsEnabled = false;
+            try
+            {
+                string address = Lan.Host(ip.Text);
+                var result = await Hue.Pair(address, Lifetime);
+                if (_closed || _settings != settings) return;
+                if (_prefs.Certificate != result.Certificate) _prefs.Pins.Clear();
+                _prefs.Bridge = address; _prefs.HueKey = Preferences.Protect(result.Key); _prefs.Certificate = result.Certificate;
+                _hueOffline = false; ConnectHue(); Save(); Relayout(); if (_page == HomePage && _settings != null) Settings(HomePage);
+                Notice("Bridge paired. Choose the favorites to show.");
+            }
+            catch (Exception e)
+            {
+                message.Text = e is ArgumentException or InvalidOperationException ? e.Message : "Couldn’t pair. Check the Bridge address and press its button again.";
+                message.Show(true);
+            }
+            finally { pair.IsEnabled = true; }
+        };
+        var status = new Grid { Children = { message } };
+        _options!.Children.Add(status);
+        if (toggle != null) Disclosure(toggle, _hueOffline, title, help, line, status);
+    }
     void WeatherSettings()
     {
         Hint("Temperature", true);
@@ -284,16 +377,18 @@ internal sealed partial class MainWindow
             bool us = i == 0, selected = _prefs.Fahrenheit == us;
             choices.At(Btn(us ? "Fahrenheit  °F" : "Celsius  °C", () =>
             {
-                if (_prefs.Fahrenheit != us) { _prefs.Fahrenheit = us; RefreshWeather(); Settings(2); }
+                if (_prefs.Fahrenheit != us) { _prefs.Fahrenheit = us; RefreshWeather(); Settings(WeatherPage); }
             }, size: 21, bg: selected ? Ink : Pad, color: selected ? Bg : Ink), i * 243, 0, 231, 58);
         }
         Hint(_prefs.Location?.Name ?? "Forecast location", true);
         var line = Row();
         var query = line.At(Field("City or postal code", ""), 0, 0, 521, 56);
-        var status = Hint("Search by city or postal code, then choose a location.");
+        var status = Hint("");
+        status.Show(false);
         var results = new StackPanel { Spacing = 6 }; _options!.Children.Add(results);
         async Task Search()
         {
+            status.Show(true);
             if (query.Text.Trim().Length < 2) { status.Text = "Enter at least two characters."; return; }
             int request = ++_searchId;
             results.Children.Clear(); status.Text = "Searching…";
@@ -306,7 +401,7 @@ internal sealed partial class MainWindow
                 {
                     var result = Btn(place.Name, () =>
                     {
-                        _prefs.Location = place; RefreshWeather(); Settings(2);
+                        _prefs.Location = place; RefreshWeather(); Settings(WeatherPage);
                     }, size: 20);
                     result.Height = 56; results.Children.Add(result);
                 }
@@ -315,19 +410,35 @@ internal sealed partial class MainWindow
         }
         line.At(Btn("Search", () => _ = Search(), size: 21, bg: Ink, color: Bg), 538, 0, 164, 56);
         query.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) _ = Search(); };
-        Hint("Tap the forecast row to switch between four hours and four days.");
-        Hint("Forecast and geocoding by Open-Meteo.");
-        Row().At(Btn("Weather data and licence", async () => await Launcher.LaunchUriAsync(new Uri("https://open-meteo.com/en/licence")), "\uE8A7", 18, Clear, Teal), 0, 0, 300, 50);
+        Row().At(Btn("Weather and location data by Open-Meteo", async () => await Launcher.LaunchUriAsync(new Uri("https://open-meteo.com/en/licence")), "\uE8A7", 18, Clear, Teal), 0, 0, 395, 50);
     }
     PasswordBox Password(string label, string current)
     {
         var field = new PasswordBox { Password = Preferences.Reveal(current), PlaceholderText = label, FontSize = 21, CornerRadius = new(14), Padding = new(14, 9, 12, 8), VerticalContentAlignment = VerticalAlignment.Center };
         field.Named(label); return field;
     }
-    void DeviceSettings()
+    Action GuardEdits(Func<bool> dirty)
     {
-        Hint("Shelly plug", true);
-        Hint("Use the local IP of your metering plug. Leave the password empty if the plug has no sign-in.");
+        Action? leave = null;
+        var warning = _settings!.Label("Unsaved edits", 279, 18, 199, 55, 20, Ink, true, TextAlignment.Right);
+        var discard = _settings!.At(Btn("Discard", () =>
+        {
+            _deviceGuard = null; leave?.Invoke();
+        }, size: 20, bg: Pad), 493, 18, 154, 55);
+        void Warning(bool visible) { warning.Show(visible); discard.Show(visible); }
+        Warning(false);
+        _deviceGuard = next =>
+        {
+            if (!dirty()) return false;
+            leave = next; Warning(true); return true;
+        };
+        return () => { leave = null; Warning(false); };
+    }
+
+    void PlugSettings()
+    {
+        Hint("Connection", true);
+        Hint("Enter the plug’s local address and, if required, its sign-in details.");
         var line = Row();
         var ip = line.At(Field("Plug IPv4 address", _prefs.Plug), 0, 0, 411, 56);
         var user = line.At(Field("Username", _prefs.PlugUser), 425, 0, 276, 56);
@@ -335,14 +446,7 @@ internal sealed partial class MainWindow
         var password = auth.At(Password("Plug password", _prefs.PlugPassword), 0, 0, 411, 56);
         var result = Hint("Drag across the power graph to inspect the last hour.");
         var savedPlug = (ip.Text, user.Text, password.Password);
-        Action? leave = null;
-        var warning = _settings!.Label("Unsaved edits", 222, 18, 199, 55, 20, Ink, true, TextAlignment.Right);
-        var discard = _settings!.At(Btn("Discard", () =>
-        {
-            _deviceGuard = null; leave?.Invoke();
-        }, size: 20, bg: Pad), 439, 18, 154, 55);
-        void Warning(bool visible) { warning.Show(visible); discard.Show(visible); }
-        Warning(false);
+        var saved = GuardEdits(() => savedPlug != (ip.Text.Trim(), user.Text.Trim(), password.Password));
         Button? connect = null;
         async Task Pair()
         {
@@ -353,64 +457,70 @@ internal sealed partial class MainWindow
                 string host = Lan.Host(ip.Text), name = user.Text.Trim(), secret = password.Password;
                 using var test = new Shelly(host, name, secret);
                 double reading = await test.Watts(Lifetime);
-                if (_closed || connect.Parent != auth || _page != 3 || _settings == null || auth.Parent != _options) return;
+                if (_closed || connect.Parent != auth || _page != Layout.Shelly || _settings == null || auth.Parent != _options) return;
                 if (_prefs.Plug != host) { _history = new(); _lastGood = default; }
                 _prefs.Plug = host; _prefs.PlugUser = name; _prefs.PlugPassword = Preferences.Protect(secret);
                 ConnectShelly(); Save(); PowerTile();
-                savedPlug = (host, name, secret); Warning(false);
+                savedPlug = (host, name, secret); saved();
                 result.Text = $"Plug connected   ·   {reading:0.#} W";
             }
             catch (Exception e) { result.Text = e is ArgumentException ? e.Message : "Could not read watts. Check the address, password and plug model."; }
             finally { connect.IsEnabled = true; }
         }
         connect = auth.At(Btn("Test and save", () => _ = Pair(), size: 21, bg: Ink, color: Bg), 425, 0, 276, 56);
+    }
+
+    void MediaSettings()
+    {
         Hint("VLC local controls", true);
-        Hint("Windows selects the active player. If VLC is missing, enable its Web interface for localhost and enter its port and password here.");
+        Hint("Windows chooses the active player. If VLC is missing, enable its local web interface and enter its port and password.");
         var v = Row();
         var port = v.At(Field("Port", _prefs.VlcPort.ToString()), 0, 0, 121, 56);
         var pass = v.At(Password("VLC password", _prefs.VlcPassword), 134, 0, 373, 56);
         var vlc = Hint("Clear the password and save to disable local VLC controls.");
         var savedVlc = (port.Text, pass.Password);
-        var repo = Field("owner/repository", _prefs.GitHubRepo);
-        _deviceGuard = next =>
-        {
-            if (savedPlug == (ip.Text.Trim(), user.Text.Trim(), password.Password) && savedVlc == (port.Text, pass.Password)
-                && repo.Text.Trim() == _prefs.GitHubRepo) return false;
-            leave = next; Warning(true); return true;
-        };
+        var saved = GuardEdits(() => savedVlc != (port.Text, pass.Password));
         v.At(Btn("Save", () =>
         {
             if (!int.TryParse(port.Text, out int n) || n is < 1 or > 65535) { vlc.Text = "Enter a port between 1 and 65535."; return; }
             _prefs.VlcPort = n; _prefs.VlcPassword = Preferences.Protect(pass.Password);
             _media.ConfigureVlc(n, pass.Password); WakeMedia(); Save();
-            savedVlc = (port.Text, pass.Password); Warning(false);
+            savedVlc = (port.Text, pass.Password); saved();
             vlc.Text = pass.Password.Length > 0 ? "VLC settings saved." : "VLC local controls disabled.";
         }, size: 21, bg: Ink, color: Bg), 521, 0, 180, 56);
-        Hint("GitHub", true);
-        Hint("Winkdeck uses your GitHub CLI sign-in. Leave this field empty to monitor your six most recently pushed repositories.");
+    }
+
+    void GitHubSettings()
+    {
+        Hint("Repositories", true);
+        var repo = Field("owner/repository", _prefs.GitHubRepo);
+        var saved = GuardEdits(() => repo.Text.Trim() != _prefs.GitHubRepo);
+        Hint("Winkdeck uses your GitHub CLI sign-in. Leave blank to follow your six most recently pushed repositories.");
         var git = Row();
         git.At(repo,0,0,500,56);
-        var info = Hint("Use owner/repository to follow a single repository.");
+        var info = Hint("");
+        info.Show(false);
         git.At(Btn("Save",() =>
         {
+            info.Show(true);
             string path=repo.Text.Trim();
             if (path.Length>0 && !GitHub.Valid(path)) { info.Text="Enter owner/repository or clear the field."; return; }
             _prefs.GitHubRepo=path;
             _builds=null; _githubError=null;
-            GitHubTile(); Save(); Wake(_gitSignal); Warning(false);
+            GitHubTile(); Save(); Wake(_gitSignal); saved();
             info.Text = path.Length==0 ? "Following your recent repositories." : "Following "+path+".";
         },size:21,bg:Ink,color:Bg),521,0,180,56);
         Hint("Compute allowance", true);
         if (_allowance is { } allowance && _builds?.User.Name == allowance.Login)
         {
-            Hint("The header estimates remaining compute. If a repository changed visibility, enter the amount used from GitHub Billing to match this month.");
+            Hint("Enter this month’s usage from GitHub Billing to adjust the estimate.");
             var match = Row();
             var input = match.At(Field("Compute used in USD", ""), 0, 0, 323, 56);
             var note = Hint("Updates every 15 minutes. Adjustments expire each month.");
             match.At(Btn("Match billing", () =>
             {
                 if (_allowance != allowance || !allowance.IsFor(_builds?.User.Name ?? "", DateOnly.FromDateTime(DateTime.UtcNow)))
-                { note.Text = "Usage changed. Reopen Devices and try again."; return; }
+                { note.Text = "Usage changed. Reopen GitHub and try again."; return; }
                 if (!decimal.TryParse(input.Text.Trim(), System.Globalization.NumberStyles.AllowDecimalPoint,
                     System.Globalization.CultureInfo.InvariantCulture, out decimal used) || used < 0 || used > allowance.Limit)
                 { note.Text = "Enter an amount from zero to the included allowance."; return; }
@@ -453,90 +563,47 @@ internal sealed partial class MainWindow
             _modelInfo.FirstOrDefault(m => m.Recommended) is { } best ?
             $"Recommended for this PC   ·   {SpeechModels.Find(best.Id).Title}   ·   ~{Math.Max(.1, best.Lag / 1000d):0.0} s delay" :
             "Tap Listen to download your choice and start captioning.");
+        // Two columns leave room for every model, including the current choice,
+        // without pushing download size or latency below the fold.
+        Canvas? row = null;
+        int index = 0;
         foreach (var model in SpeechModels.All)
         {
+            int column = index++ % 2;
+            if (column == 0) row = Row(71);
             var info = _modelInfo.FirstOrDefault(s => s.Id == model.Id);
             bool selected = model.Id == _prefs.Model;
-            var row = Row(65);
+            string size = info?.Ready == true ? "Downloaded" : model.Size;
+            string line = size;
+            if (info != null)
+            {
+                var actual = _speech.CurrentModel == model.Id ? _shownDevice : null;
+                string device = (actual ?? info.Device) == "cuda" ? "GPU" : "CPU";
+                line += actual != null ? $"   ·   {device} in use" :
+                    $"   ·   {device}   ·   ~{Math.Max(.1, info.Lag / 1000d):0.0} s delay";
+            }
             var btn = Btn(model.Title, () =>
             {
+                if (selected) return;
                 _prefs.Model = model.Id;
                 _modelRequest = false;
                 Save();
                 if (!Listening) CaptionsTile();
                 Settings(CaptionPage);
-            }, bg: selected ? SunnoPad : Clear);
-            var cell = new Canvas { Width = 706, Height = 65 };
-            var radio = new Ellipse { Stroke = Brush(selected ? SunnoText : Muted), StrokeThickness = 2 };
-            cell.At(radio, 15, 21, 23, 23);
-            if (selected) cell.At(new Ellipse { Fill = Brush(SunnoText) }, 20, 26, 13, 13);
-            cell.Label(model.Title, 53, 3, 252, 32, 22, Ink, true);
-            cell.Label(model.Detail, 53, 34, 470, 26, 17, Muted);
-            if (info?.Recommended == true)
-                cell.Label("Recommended", 308, 5, 162, 30, 17, SunnoText, true);
-            var size = info?.Ready == true ? "Downloaded" : model.Size;
-            cell.Label(size, 510, info == null ? 16 : 4, 176, 32, 20, info?.Ready == true ? SunnoText : Ink, true, TextAlignment.Right);
-            if (info != null)
-            {
-                var actual = _speech.CurrentModel == model.Id ? _shownDevice : null;
-                string device = (actual ?? info.Device) == "cuda" ? "GPU" : "CPU";
-                string label = actual != null ? $"{device}  ·  In use" : $"{device}  ·  ~{Math.Max(.1, info.Lag / 1000d):0.0} s delay";
-                cell.Label(label, 488, 34, 198, 26, 17, Muted, false, TextAlignment.Right);
-            }
+            }, bg: selected ? SunnoPad : Pad);
+            var cell = new Canvas { Width = 346, Height = 71, IsHitTestVisible = false };
+            cell.Label(model.Title, 18, 5, 270, 33, 22, selected ? SunnoText : Ink, true);
+            cell.Label(line, 18, 37, 318, 27, 17, Muted);
+            if (selected) cell.At(Icon("\uE73E", 20, SunnoText), 299, 8, 30, 29);
             btn.Content = cell; btn.CornerRadius = new(17);
             btn.Named($"{model.Title}, {size}" + (selected ? ", selected" : ""));
-            row.At(btn, 0, 0, 706, 65);
+            AutomationProperties.SetHelpText(btn, $"{model.Detail}. {line}");
+            ToolTipService.SetToolTip(btn, model.Detail);
+            row!.At(btn, 358 * column, 0, 346, 71);
         }
+        Hint(SpeechModels.Find(_prefs.Model).Detail);
         if (_catalogFailed)
             Row().At(Btn("Retry model check", () => { _catalogFailed = false; Settings(CaptionPage); }, size: 19), 0, 0, 243, 52);
     }
 
-    void DisplaySettings()
-    {
-        var heading = Row(42);
-        heading.Label("Theme", 3, 0, 180, 42, 25, Ink, true);
-        heading.Label("System follows Windows", 200, 0, 490, 42, 19, Muted, false, TextAlignment.Right);
-        var themes = Row(70);
-        themes.At(Round(Pad, 35), 0, 0, 695, 70);
-        (ThemeMode Mode, string Icon)[] choices =
-            [(ThemeMode.Light, "\uE706"), (ThemeMode.Dark, "\uE708"), (ThemeMode.System, "\uE7F8")];
-        for (int i = 0; i < choices.Length; i++)
-        {
-            var (mode, glyph) = choices[i];
-            bool selected = _prefs.Theme == mode;
-            var button = Btn(mode.ToString(), () => ChooseTheme(mode), glyph, 22,
-                selected ? Ink : Pad, selected ? Bg : Ink);
-            button.CornerRadius = new(30);
-            button.Named($"{mode} theme" + (selected ? ", selected" : ""));
-            themes.At(button, 5 + 229 * i, 5, 227, 60);
-        }
-
-        var motion = Row(64);
-        motion.Label("Animations", 3, 0, 210, 64, 23, Ink, true);
-        motion.Label("Button feedback and transitions", 194, 0, 414, 64, 19, Muted);
-        motion.At(Switch("Animations", _prefs.Animations, () =>
-        {
-            Ui.Animations = _prefs.Animations = !_prefs.Animations;
-            Save(); Relayout(false); Settings(4);
-        }), 621, 0, 74, 64);
-        Hint("Companion display", true);
-        Hint("Choose a display to fill its screen. Winkdeck remembers your selection.");
-        int n = 1;
-        foreach (var d in Displays())
-        {
-            var bounds = d.OuterBounds;
-            string name = $"Display {n++}   ·   {bounds.Width} × {bounds.Height}" + (d.IsPrimary ? "   ·   Primary" : "");
-            var row = Row();
-            row.At(Btn(name, () =>
-            {
-                _prefs.Display = d.DisplayId.Value.ToString(); _prefs.FullScreen = true; Save(); HideSettings(); SetScreen(d, true);
-            }, "\uE7F8", 22), 0, 0, 695, 59);
-        }
-        Row().At(Btn(AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen ? "Use a window" : "Full screen", () =>
-        {
-            HideSettings(); ToggleFull();
-        }, "\uE740", 21), 0, 0, 277, 57);
-        Hint("F11 toggles full screen. Escape closes Settings or leaves full screen.");
-        Row().At(Btn("Exit Winkdeck", () => Close(), "\uE7E8", 21), 0, 0, 236, 56);
-    }
 }
