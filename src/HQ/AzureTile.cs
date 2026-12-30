@@ -1,7 +1,29 @@
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
+
 namespace HQ;
 
 internal sealed partial class MainWindow
 {
+    FontIcon AzureRefreshIcon(bool working)
+    {
+        var icon = Icon("\uE72C", 16, working ? Teal : MemoryColor);
+        icon.Width = icon.Height = 18;
+        if (working && SystemMotion)
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(icon);
+            visual.CenterPoint = new(9, 9, 0);
+            var turn = visual.Compositor.CreateScalarKeyFrameAnimation();
+            turn.InsertKeyFrame(0, 0);
+            turn.InsertKeyFrame(1, 360, visual.Compositor.CreateLinearEasingFunction());
+            turn.Duration = TimeSpan.FromSeconds(1.6);
+            turn.IterationBehavior = AnimationIterationBehavior.Forever;
+            visual.StartAnimation("RotationAngleInDegrees", turn);
+            icon.Unloaded += (_, _) => visual.StopAnimation("RotationAngleInDegrees");
+        }
+        return icon;
+    }
+
     void AzureTile()
     {
         var c = _panels[Layout.Azure];
@@ -25,11 +47,8 @@ internal sealed partial class MainWindow
             };
             if (working || stale)
             {
-                FrameworkElement mark = working && SystemMotion
-                    ? new ProgressRing { IsActive = true, Foreground = Brush(Teal) }
-                    : Icon("\uE72C", 16, working ? Teal : MemoryColor);
-                mark.Width = mark.Height = 18;
-                status.Children.Add(mark);
+                status.Children.Add(AzureRefreshIcon(working));
+                status.Background = Brush(Clear);
                 var detail = working ? "Refreshing Azure costs" : waiting ? AzureRetry! : _azureError!;
                 if (_azure.Updated is { } updated) detail += $" · Updated {updated.ToLocalTime():g}";
                 status.Named(detail);

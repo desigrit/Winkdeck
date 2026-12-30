@@ -439,7 +439,7 @@ internal sealed partial class MainWindow
             AzureTile(); await Capture("azure-refreshing", 280);
             CheckAzure("November bill");
             _azureRequest.Dispose(); _azureRequest = null;
-            AzureTile();
+            AzureTile(); await Task.Delay(120);
             var projectChart = _panels[Layout.Azure].Children.OfType<Button>().Single(b => AutomationProperties.GetName(b)=="Daily project costs");
             await InvokeButton(projectChart);
             var breakdown = (Flyout)projectChart.Flyout;
