@@ -10,6 +10,7 @@ namespace HQ;
 
 internal sealed partial class SystemFace
 {
+    const float InlineNumberWidth = 61, InlineUnitWidth = 44;
     InlineReadout? _inline;
 
     void InlineRates(CanvasDrawingSession ds, Rect area)
@@ -20,13 +21,14 @@ internal sealed partial class SystemFace
         bool hasUnit = _values[3] != "N/A" || _values[4] != "N/A";
         if (hasUnit) row.Unit.Set(ds.Device, _rateUnit);
 
-        // The original 440 × 294 card has a 392 × 78 network row. Center the
-        // measured group as one piece and scale all the spacing with the type.
-        float slash = 29 + row.Down.Width + 24.5f;
-        float up = slash + 24.5f;
-        float end = up + 29 + row.Up.Width;
-        float width = end + (hasUnit ? 7 + row.Unit.Width : 0);
-        float scale = Min(1, Min((float)area.Width / Max(392, width), (float)area.Height / 78));
+        // Center the fixed columns, including the unit slot even when offline.
+        // Only a resize can move the arrows, slash or unit.
+        const float number = 29;
+        const float slash = number + InlineNumberWidth + 24.5f;
+        const float up = slash + 24.5f;
+        const float unit = up + number + InlineNumberWidth + 5;
+        const float width = unit + InlineUnitWidth;
+        float scale = Min(1, Min((float)area.Width / 392, (float)area.Height / 78));
         float x = (float)(area.X + (area.Width - width * scale) / 2);
         float y = (float)(area.Y + area.Height / 2);
         var before = ds.Transform;
@@ -41,11 +43,11 @@ internal sealed partial class SystemFace
                 ds.DrawLine(center + 7.36f, sign * 4.14f, center, tip, color, 2.8f, row.Stroke);
             }
             Direction(9, 1, _colors[3]);
-            row.Down.Draw(ds, 29, 11, _ink);
+            row.Down.Draw(ds, number, 11, _ink);
             ds.DrawLine(slash + 5, -13, slash - 5, 13, Alpha(_muted, .54f), 1.65f, row.Stroke);
             Direction(up + 9, -1, _colors[4]);
-            row.Up.Draw(ds, up + 29, 11, _ink);
-            if (hasUnit) row.Unit.Draw(ds, end + 5, 10, _muted);
+            row.Up.Draw(ds, up + number, 11, _ink);
+            if (hasUnit) row.Unit.Draw(ds, unit, 10, _muted);
         }
         finally { ds.Transform = before; }
     }
@@ -53,36 +55,50 @@ internal sealed partial class SystemFace
     // Tide redraws at 30 fps. Only reshape text when its displayed value changes.
     sealed class InlineReadout : IDisposable
     {
-        public readonly InlineLabel Down = new(), Up = new(), Unit = new(unit: true);
+        readonly CanvasTypography _digits = new();
+        public readonly InlineLabel Down, Up, Unit = new();
         public readonly CanvasStrokeStyle Stroke = new() { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round };
+
+        public InlineReadout()
+        {
+            _digits.AddFeature(CanvasTypographyFeatureName.TabularFigures, 1);
+            Down = new(_digits);
+            Up = new(_digits);
+        }
 
         public void Dispose()
         {
-            Down.Dispose(); Up.Dispose(); Unit.Dispose(); Stroke.Dispose();
+            Down.Dispose(); Up.Dispose(); Unit.Dispose(); _digits.Dispose(); Stroke.Dispose();
         }
     }
 
-    sealed class InlineLabel(bool unit = false) : IDisposable
+    sealed class InlineLabel(CanvasTypography? digits = null) : IDisposable
     {
         CanvasTextLayout? _layout;
         string? _value;
         float _baseline;
-        public float Width { get; private set; }
 
         public void Set(CanvasDevice device, string value)
         {
             if (_value == value && _layout?.Device == device) return;
+            bool unit = digits == null;
+            float width = unit ? InlineUnitWidth : InlineNumberWidth;
             using var font = new CanvasTextFormat
             {
                 FontFamily = "Segoe UI",
                 FontSize = unit ? 17 : 32,
                 FontWeight = unit ? FontWeights.Normal : FontWeights.SemiBold,
+                HorizontalAlignment = unit ? CanvasHorizontalAlignment.Left : CanvasHorizontalAlignment.Right,
                 WordWrapping = CanvasWordWrapping.NoWrap
             };
             _layout?.Dispose();
-            _layout = new CanvasTextLayout(device, value, font, 512, 64);
-            Width = (float)_layout.LayoutBounds.Width;
+            _layout = new CanvasTextLayout(device, value, font, width, 64);
+            if (digits != null) _layout.SetTypography(0, value.Length, digits);
             _layout.SetCharacterSpacing(0, value.Length, 0, unit ? -.2f : -.8f, 0);
+            // Rounding just below 100 or 1000 can produce "100.0" or "1000".
+            // Fit only that reading, leaving its neighbors at their usual size.
+            float measured = (float)_layout.LayoutBounds.Width;
+            if (measured > width) _layout.SetFontSize(0, value.Length, font.FontSize * width / measured);
             _baseline = _layout.LineMetrics[0].Baseline;
             _value = value;
         }

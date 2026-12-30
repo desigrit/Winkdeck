@@ -206,7 +206,7 @@ internal sealed partial class MainWindow
                 return bytes;
             }
 
-            void CheckInline(byte[] pixels, string expectedRates)
+            (int Down, int Slash, int Up, int Unit) CheckInline(byte[] pixels, string expectedRates)
             {
                 var surface = _panels[5].Children.OfType<CanvasControl>().Single();
                 if (!AutomationProperties.GetName(surface).EndsWith(expectedRates, StringComparison.Ordinal))
@@ -229,6 +229,20 @@ internal sealed partial class MainWindow
                 }
                 if (down < 20 || up < 20 || firstUp - lastDown < 55 || firstUp - lastDown > 160)
                     throw new Exception($"Tide Inline arrows: {down} down, {up} up, gap {firstUp - lastDown}");
+
+                // On the dark row the last ink before the upload arrow is the
+                // slash. The last ink in the row is the shared unit.
+                int slash = -1, unit = -1;
+                for (int y = center - 10; y <= center + 10; y++)
+                for (int x = lastDown + 4; x < b.X + b.Width; x++)
+                {
+                    if (pixels[(y * 1920 + x) * 4 + 2] < 85) continue;
+                    if (x < firstUp - 4) slash = Math.Max(slash, x);
+                    if (x > firstUp) unit = Math.Max(unit, x);
+                }
+                if (slash < firstUp - 26 || unit < firstUp + 92)
+                    throw new Exception($"Tide Inline separator or unit missing: {slash}, {firstUp}, {unit}");
+                return (lastDown, slash, firstUp, unit);
             }
 
             async Task CheckResolution()
@@ -689,6 +703,14 @@ internal sealed partial class MainWindow
             HideSettings();
             if (_systemPreviews.Count != 0) throw new Exception("System preview leaked");
             var normalSample = _metrics.Latest!;
+            async Task CheckSteadyRates(byte[] initial, string name, double down, double up, string expected)
+            {
+                var before = CheckInline(initial, "Download 23.6 Mbps, Upload 11.0 Mbps");
+                Sample(normalSample with { Down = down, Up = up });
+                var after = CheckInline(await Capture(name, 230), expected);
+                if (before != after) throw new Exception($"Tide Inline moved in {name}: {before} to {after}");
+                Sample(normalSample);
+            }
             foreach (var style in Enum.GetValues<MeterStyle>().Skip(1))
             {
                 _prefs.MeterStyle = style;
@@ -698,7 +720,8 @@ internal sealed partial class MainWindow
                 CheckHeaders();
                 if (style == MeterStyle.Tide)
                 {
-                    CheckInline(card, "Download 23.6 Mbps, Upload 11.0 Mbps");
+                    await CheckSteadyRates(card, "system-tide-idle", 0, .1, "Download 0.0 Mbps, Upload 0.1 Mbps");
+                    await CheckSteadyRates(card, "system-tide-upload", 9.9, 987, "Download 9.9 Mbps, Upload 987 Mbps");
                     await CheckResolution();
                 }
                 Sample(new(94, 98, 43.2, 1337, 300, "demo") { At = normalSample.At });
@@ -837,11 +860,12 @@ internal sealed partial class MainWindow
                 if (style == MeterStyle.Tide)
                 {
                     Sample(normalSample with { Down = 0, Up = .1 });
-                    CheckInline(await Capture("system-narrow-Tide", 230), "Download 0.0 Mbps, Upload 0.1 Mbps");
+                    var idle = CheckInline(await Capture("system-narrow-Tide", 230), "Download 0.0 Mbps, Upload 0.1 Mbps");
                     _prefs.Meters = [false, false, true];
                     Sample(normalSample with { Down = 99.9, Up = 98.7 });
                     MetersTile();
-                    CheckInline(await Capture("system-network-only", 230), "Download 99.9 Mbps, Upload 98.7 Mbps");
+                    var busy = CheckInline(await Capture("system-network-only", 230), "Download 99.9 Mbps, Upload 98.7 Mbps");
+                    if (idle != busy) throw new Exception($"Narrow Tide Inline moved: {idle} to {busy}");
                     _prefs.Meters = enabledMeters;
                     _metrics.Add(normalSample);
                 }
@@ -959,7 +983,8 @@ internal sealed partial class MainWindow
                 _prefs.MeterStyle = style;
                 MetersTile();
                 var stripShot = await Capture("system-strip-" + style, 300);
-                if (style == MeterStyle.Tide) CheckInline(stripShot, "Download 23.6 Mbps, Upload 11.0 Mbps");
+                if (style == MeterStyle.Tide)
+                    await CheckSteadyRates(stripShot, "system-strip-rounded", 99.99, 999.9, "Download 100.0 Mbps, Upload 1000 Mbps");
                 if (_systemFace is not { Frames: > 0 }) throw new Exception("Compact System did not draw " + style);
             }
             _prefs.MeterStyle = MeterStyle.Classic; MetersTile();
