@@ -25,8 +25,6 @@
     src="https://raw.githubusercontent.com/desigrit/Winkdeck/main/docs/media/forecast.gif?v=9aec7c0f55" width="24%" alt="The forecast switches between four hours and four days with the temperatures centered beneath each icon."></a>
 </p>
 
-The plug glows as the watts climb. Sparks follow a build until it passes. Slide a light to dim the room, or tap the forecast to see the next four days.
-
 ## Room for the conversation
 
 Tap **Listen** and the dashboard makes room for live captions and transcription of screen and media content, powered by [Sunno](https://github.com/desigrit/sunno).
