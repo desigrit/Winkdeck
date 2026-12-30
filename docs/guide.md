@@ -97,6 +97,15 @@ Tap the time in the card header to cycle through **30 s**, **60 s**, **5 m**, **
 
 VRAM uses installed dedicated memory as 100%. On a 48 G GPU, 7.5 G fills 15.6% of the scale. Unavailable counters show N/A.
 
+Tap a reading on the **System** card to open it. Tap the chart, use the back arrow or press Esc to return. While captions are running, the same details open below the meter strip.
+
+* **CPU** shows load per physical core, clock speed, package watts and the busiest app.
+* **GPU** shows 3D, compute, video decoding and encoding, plus the busiest app. Power and temperature appear when the driver reports them.
+* **VRAM** shows dedicated memory in use, free space and the largest app allocations. Shared system memory has a separate readout.
+* **Network** mirrors downloads and uploads around a common baseline. The totals cover the selected period. Top app uses combined traffic across interfaces.
+
+Choose **Peak** to see the original readings and app activity at the highest load in the selected period. For Network, the peak uses download and upload combined. Choose **Now** to return to live readings. Winkdeck keeps this history in memory. Closing the app clears it.
+
 ### GitHub
 
 Sign in to [GitHub CLI](https://cli.github.com/) with `gh auth login` on this PC. The card checks GitHub Actions every 30 seconds for your six most recently pushed repositories, or every 15 seconds while a run is active. Tap a run to see it on GitHub. To follow one repository, enter `owner/repository` under **Settings > Devices > GitHub** and tap **Save**. Clear the field to return to the automatic list.

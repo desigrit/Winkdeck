@@ -35,6 +35,7 @@ internal sealed partial class MainWindow
 
     void MetersTile()
     {
+        ClearResourceView();
         _systemFace?.Dispose(); _systemFace = null;
         var c = _panels[5]; c.Children.Clear(); Array.Clear(_plots); Array.Clear(_numbers); _rateUnit = null;
         if (!_boxes.TryGetValue(5, out var b)) return;
@@ -46,6 +47,7 @@ internal sealed partial class MainWindow
         }
         else if (_compact) MeterStrip(c, b, _prefs.Meters, _plots, _numbers, out _rateUnit);
         else SharedTimeline(c, b);
+        if (_draft == null) AddResourceTargets(c, b);
         UpdateMeters(false);
     }
 
@@ -58,19 +60,32 @@ internal sealed partial class MainWindow
 
     void SystemHeading(Canvas c, int width)
     {
-        int seconds = _prefs.MeterSeconds;
-        int nextSeconds = MeterRanges.Next(seconds);
         c.Heading(Mark.Performance, Layout.Titles[5], width, 112);
-        var time = c.At(Btn(MeterRanges.Label(seconds), () =>
-        {
-            _prefs.MeterSeconds = nextSeconds; Save(); MetersTile();
-            var next = _panels[5].Children.OfType<Button>().First();
-            if (Motion) Bounce(next);
-            if (FocusManager.GetFocusedElement(_root.XamlRoot) == null) next.Focus(FocusState.Programmatic);
-        }, "\uE81C", 18, Clear, Muted), width - 106, 7, 94, 52);
-        time.Named($"Show {MeterRanges.Description(nextSeconds)} of history");
-        ToolTipService.SetToolTip(time, $"Last {MeterRanges.Description(seconds)}. Tap for {MeterRanges.Description(nextSeconds)}.");
+        AddHistoryButton(c, width);
     }
+
+    void AddHistoryButton(Canvas c, double width)
+    {
+        void Refresh(Button time)
+        {
+            int seconds = _prefs.MeterSeconds, next = MeterRanges.Next(seconds);
+            ((TextBlock)((StackPanel)time.Content).Children[1]).Text = MeterRanges.Label(seconds);
+            time.Named($"Show {MeterRanges.Description(next)} of history");
+            ToolTipService.SetToolTip(time, $"Last {MeterRanges.Description(seconds)}. Tap for {MeterRanges.Description(next)}.");
+        }
+        var button = c.At(Btn("", () =>
+        {
+            _prefs.MeterSeconds = MeterRanges.Next(_prefs.MeterSeconds);
+            Save();
+            foreach (var host in new[] { _panels[5], _detailHost })
+                if (host?.Children.OfType<Button>().FirstOrDefault(b => b.Tag is MeterRangesTag) is { } time)
+                    Refresh(time);
+            UpdateMeters(false, true);
+        }, "\uE81C", 18, Clear, Muted), width - 106, 7, 94, 52);
+        button.Tag = new MeterRangesTag();
+        Refresh(button);
+    }
+    sealed class MeterRangesTag { }
 
     void SharedTimeline(Canvas c, Box b)
     {
@@ -199,12 +214,17 @@ internal sealed partial class MainWindow
             idx++;
         }
     }
-    void UpdateMeters(bool animate)
+    void UpdateMeters(bool animate, bool changingRange = false)
     {
         if (_metrics.Latest == null || !_boxes.ContainsKey(5)) return;
         var visible = _metrics.Window(_prefs.MeterSeconds);
+        if (_detailHost != null)
+        {
+            RefreshResource(visible, changingRange);
+            if (!_compact) return;
+        }
         if (_systemFace != null)
-            _systemFace.Update(visible, _prefs.MeterSeconds, animate);
+            _systemFace.Update(visible, _prefs.MeterSeconds, animate, _metrics);
         else
             UpdateClassic(visible, _prefs.MeterSeconds, _prefs.Meters, _plots, _numbers, _rateUnit, _compact, animate && SystemMotion);
     }

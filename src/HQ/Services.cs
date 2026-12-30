@@ -56,7 +56,12 @@ internal sealed partial class MainWindow
         {
             do
             {
-                try { var m = sampler.Read(); Post(() => Sample(m)); }
+                try
+                {
+                    if (!_prefs.Tiles[5].Enabled) continue;
+                    var m = sampler.Read();
+                    Post(() => Sample(m));
+                }
                 catch (Exception e) { System.Diagnostics.Debug.WriteLine(e.GetType()); }
             } while (await timer.WaitForNextTickAsync(Lifetime));
         }

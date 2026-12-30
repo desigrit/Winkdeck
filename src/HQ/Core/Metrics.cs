@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace HQ;
 
-public record Metrics(double Cpu, double Gpu, double Vram, double Down, double Up, string Adapter, double Capacity = 48)
+public partial record Metrics(double Cpu, double Gpu, double Vram, double Down, double Up, string Adapter, double Capacity = 48)
 {
     public DateTimeOffset At { get; init; } = DateTimeOffset.UtcNow;
     public double MemoryLoad => Capacity > 0 ? Math.Clamp(Vram * 100 / Capacity, 0, 100) : double.NaN;
@@ -19,18 +19,23 @@ public sealed class Sampler : IDisposable
     long _tick;
     readonly Dictionary<string, (long Down, long Up)> _bytes = new();
     GpuSample? _gpu;
+    readonly CpuCounters _cpu = new();
+    readonly AppCounters _apps = new();
 
     public Metrics Read()
     {
         var now = Stopwatch.GetTimestamp();
         double seconds = Stopwatch.GetElapsedTime(_tick, now).TotalSeconds;
         _tick = now;
-        double cpu = double.NaN, down = double.NaN, up = double.NaN;
+        double cpu = double.NaN, down = double.NaN, up = double.NaN, ticks = 0;
         if (GetSystemTimes(out var idle, out var kernel, out var user))
         {
             ulong total = kernel + user;
             if (seconds is > 0 and < 5 && _total > 0 && total > _total && idle >= _idle)
-                cpu = Math.Clamp(100 - 100d * (idle - _idle) / (total - _total), 0, 100);
+            {
+                ticks = total - _total;
+                cpu = Math.Clamp(100 - 100d * (idle - _idle) / ticks, 0, 100);
+            }
             (_total, _idle) = (total, idle);
         }
         var active = new HashSet<string>();
@@ -57,22 +62,26 @@ public sealed class Sampler : IDisposable
         foreach (string id in _bytes.Keys.Except(active).ToArray()) _bytes.Remove(id);
         _gpu ??= new GpuSample();
         if (_gpu.Stale) { _gpu.Dispose(); _gpu = new GpuSample(); }
-        var (g, v) = _gpu.Read();
-        return new(cpu, g, v, down, up, _gpu.Id, _gpu.Capacity);
+        _apps.Read(seconds, ticks);
+        var processor = _cpu.Read(_apps.Cpu);
+        var (g, v, graphics) = _gpu.Read(_apps);
+        return new(cpu, g, v, down, up, _gpu.Id, _gpu.Capacity)
+        {
+            Processor = processor, Graphics = graphics,
+            NetworkApp = down + up > 0 ? _apps.Network : null
+        };
     }
-    public void Dispose() => _gpu?.Dispose();
+    public void Dispose() { _gpu?.Dispose(); _cpu.Dispose(); }
 }
 
 // DXCore identifies the actual display adapter. PDH reports one GPU engine instance per process.
 internal sealed unsafe class GpuSample : IDisposable
 {
     [DllImport("dxcore.dll")] static extern int DXCoreCreateAdapterFactory(in Guid id, out nint factory);
-    [DllImport("pdh.dll")] static extern uint PdhOpenQueryW(nint src, nuint tag, out nint query);
-    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounterW(nint query, string name, nuint tag, out nint counter);
-    [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(nint query);
-    [DllImport("pdh.dll")] static extern uint PdhGetFormattedCounterArrayW(nint counter, uint format, ref uint bytes, out uint count, nint data);
-    [DllImport("pdh.dll")] static extern uint PdhCloseQuery(nint query);
-    nint _device, _query, _load, _memory, _list;
+    readonly PerformanceQuery _data = new();
+    nint _device, _load, _memory, _shared, _allocations, _power, _temperature, _list;
+    [StructLayout(LayoutKind.Sequential)]
+    struct HardwareId { public uint Vendor, Device, Subsystem, Revision; }
     ulong _capacity;
     const double GiB = 1L << 30;
     public double Capacity => Math.Ceiling(_capacity / GiB);
@@ -115,59 +124,115 @@ internal sealed unsafe class GpuSample : IDisposable
             finally { Marshal.Release(factory); }
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
-        if (_device == 0 || PdhOpenQueryW(0, 0, out _query) != 0) return;
-        PdhAddEnglishCounterW(_query, @"\GPU Engine(*)\Utilization Percentage", 0, out _load);
-        PdhAddEnglishCounterW(_query, @"\GPU Adapter Memory(*)\Dedicated Usage", 0, out _memory);
-        PdhCollectQueryData(_query);
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    struct Entry { public nint Name; public uint Status; public double Value; }
-    Dictionary<string, double> Counters(nint counter)
-    {
-        Dictionary<string, double> values = new();
-        uint bytes = 0;
-        if (counter == 0) return values;
-        PdhGetFormattedCounterArrayW(counter, 0x200, ref bytes, out _, 0);
-        if (bytes is 0 or > 33554432) return values;
-        nint data = Marshal.AllocHGlobal((int)bytes);
-        try
+        if (_device == 0) return;
+        _load = _data.Add(@"\GPU Engine(*)\Utilization Percentage");
+        _memory = _data.Add(@"\GPU Adapter Memory(*)\Dedicated Usage");
+        _shared = _data.Add(@"\GPU Adapter Memory(*)\Shared Usage");
+        _allocations = _data.Add(@"\GPU Process Memory(*)\Dedicated Usage");
+        if (Property<HardwareId>(_device, 3).Vendor == 0x10de)
         {
-            if (PdhGetFormattedCounterArrayW(counter, 0x200, ref bytes, out var count, data) != 0) return values;
-            for (int i = 0; i < count; i++)
-            {
-                Entry e = ((Entry*)data)[i];
-                if (e.Status > 1) continue;
-                var name = Marshal.PtrToStringUni(e.Name) ?? "";
-                int at = name.IndexOf(Id, StringComparison.OrdinalIgnoreCase);
-                if (at < 0) continue;
-                string engine = name[at..].Split('#')[0];
-                values[engine] = values.GetValueOrDefault(engine) + e.Value;
-            }
+            _power = _data.Add(@"\NVIDIA GPU(*)\Power Consumption mW");
+            _temperature = _data.Add(@"\NVIDIA GPU(*)\Temperature C");
         }
-        finally { Marshal.FreeHGlobal(data); }
-        return values;
+        _data.Collect();
     }
-    public (double, double) Read()
+
+    double AdapterValue(nint counter)
     {
-        if (_device == 0) return (double.NaN, double.NaN);
-        double gpu = double.NaN, mem = double.NaN;
-        if (_query != 0 && PdhCollectQueryData(_query) == 0)
+        double value = double.NaN;
+        _data.Each(counter, (name, n) =>
         {
-            gpu = Counters(_load).Values.DefaultIfEmpty(double.NaN).Max();
-            mem = Counters(_memory).Values.DefaultIfEmpty(double.NaN).Max();
-        }
+            if (name.Equals(Id, StringComparison.OrdinalIgnoreCase)) value = n;
+        });
+        return value;
+    }
+
+    double Nvidia(nint counter)
+    {
+        double reading = double.NaN;
+        int count = 0;
+        _data.Each(counter, (_, n) => { count++; reading = n; });
+        return count == 1 ? reading : double.NaN;
+    }
+
+    bool Instance(string name, out int pid)
+    {
+        pid = 0;
+        int pos = name.IndexOf(Id, StringComparison.OrdinalIgnoreCase);
+        return pos > 5 && name.StartsWith("pid_", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(name.AsSpan(4, pos - 5), out pid);
+    }
+
+    public (double, double, GpuDetails?) Read(AppCounters apps)
+    {
+        if (_device == 0 || !_data.Collect()) return (double.NaN, double.NaN, null);
+        var engines = new EngineLoads();
+        _data.Each(_load, (name, value) =>
+        {
+            if (!Instance(name, out int pid)) return;
+            int index = name.IndexOf("_eng_", StringComparison.OrdinalIgnoreCase);
+            if (index < 0) return;
+            int suffix = name.IndexOf('#', index);
+            var engine = name[index..(suffix < 0 ? name.Length : suffix)];
+            engines.Add(engine, apps.Name(pid), value);
+        });
+        double mem = AdapterValue(_memory), shared = AdapterValue(_shared);
+        var allocations = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        _data.Each(_allocations, (name, bytes) =>
+        {
+            if (bytes <= 0 || !Instance(name, out int pid) || apps.Name(pid) is not { } app) return;
+            allocations[app] = allocations.GetValueOrDefault(app) + bytes / GiB;
+        });
         // DXCoreMemoryQueryInput { physicalAdapterIndex=0, Dedicated=0 }.
         ulong input = 0;
         ulong* usage = stackalloc ulong[2];
         var query = (delegate* unmanaged[Stdcall]<nint, int, nuint, void*, nuint, void*, int>)Slot(_device, 9);
         if (_capacity > 0 && query(_device, 2, 8, &input, 16, usage) >= 0) mem = usage[1];
-        return (Math.Clamp(gpu, 0, 100), _capacity > 0 ? Math.Clamp(mem, 0, _capacity) / GiB : double.NaN);
+        double used = _capacity > 0 ? Math.Clamp(mem, 0, _capacity) / GiB : double.NaN;
+        var details = engines.Details(Nvidia(_power) / 1000, Nvidia(_temperature), shared / GiB,
+            LargestAllocations(allocations, used));
+        return (engines.Usage, used, details);
+    }
+    internal static AppUsage[] LargestAllocations(Dictionary<string, double> apps, double used)
+    {
+        // Shared allocations can appear under multiple processes. Only present a
+        // breakdown that actually fits inside the adapter's dedicated budget.
+        var top = apps.Where(p => p.Value >= .05).OrderByDescending(p => p.Value).Take(2)
+            .Select(p => new AppUsage(p.Key, p.Value)).ToArray();
+        if (!double.IsFinite(used) || top.Sum(x => x.Value) > used) return [];
+        return top;
     }
     public void Dispose()
     {
-        if (_query != 0) PdhCloseQuery(_query);
+        _data.Dispose();
         if (_device != 0) Marshal.Release(_device);
         if (_list != 0) Marshal.Release(_list);
-        _query = _device = _list = 0;
+        _device = _list = 0;
+    }
+}
+
+// GPU utilization is the busiest hardware engine, not the sum of parallel work.
+internal sealed class EngineLoads
+{
+    readonly Dictionary<string, double> _engines = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<(string, string), double> _apps = new();
+    public void Add(string engine, string? app, double load)
+    {
+        _engines[engine] = Math.Min(100, _engines.GetValueOrDefault(engine) + load);
+        if (app != null && load > 0)
+            _apps[(app, engine)] = Math.Min(100, _apps.GetValueOrDefault((app, engine)) + load);
+    }
+    public double Usage => _engines.Values.DefaultIfEmpty(double.NaN).Max();
+
+    double Highest(params string[] types) => _engines.Where(e => types.Any(t =>
+        e.Key.Contains("_engtype_" + t, StringComparison.OrdinalIgnoreCase)))
+        .Select(e => e.Value).DefaultIfEmpty(double.NaN).Max();
+
+    public GpuDetails Details(double watts, double temp, double shared, AppUsage[] allocations)
+    {
+        var highest = _apps.Count == 0 ? default : _apps.MaxBy(p => p.Value);
+        AppUsage? top = highest.Value > 0 ? new(highest.Key.Item1, highest.Value) : null;
+        return new(Highest("3D"), Highest("Compute", "CUDA"), Highest("VideoDecode"), Highest("VideoEncode"),
+            watts, temp, shared, top, allocations);
     }
 }

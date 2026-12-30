@@ -122,6 +122,7 @@ internal sealed partial class MainWindow : Window
             StopBranchFlow();
             StopPowerEdge();
             _systemFace?.Dispose();
+            ClearResourceView();
             _transcript?.Dispose();
             DisposeSystemPreviews();
             _closed = true; _tray.Dispose(); _clock.Stop(); _life.Cancel(); _speech.Dispose(); StopServices();
@@ -161,7 +162,8 @@ internal sealed partial class MainWindow : Window
         GitHubTile();
         UpdatePower();
         if (_azureRequest != null) AzureTile();
-        _systemFace?.AllowMotion(SystemMotion);
+        _systemFace?.AllowMotion(SystemMotion && (_detailHost == null || _compact));
+        _detailFace?.AllowMotion(SystemMotion);
     }
 
     // Some WinAppSDK versions expose IVectorView but no IIterable for this collection.
@@ -206,6 +208,7 @@ internal sealed partial class MainWindow : Window
             else if (_dimming) SetDimmer(false);
             else if (_draft != null) FinishEdit(false);
             else if (_settings != null) HideSettings();
+            else if (_detailHost != null) CloseResource();
             else if (_palette != null) { _palette = null; LightsTile(); }
             else if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen) ToggleFull();
         }

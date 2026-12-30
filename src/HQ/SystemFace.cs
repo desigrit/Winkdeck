@@ -92,7 +92,7 @@ internal sealed partial class SystemFace : IDisposable
         return Math.Max(1, peak * 1.12);
     }
 
-    public void Update(Metrics[] history, int seconds, bool animate)
+    public void Update(Metrics[] history, int seconds, bool animate, MeterHistory? meter = null)
     {
         var m = history[^1];
         bool gigabit = m.Down >= 1000 || m.Up >= 1000;
@@ -115,7 +115,9 @@ internal sealed partial class SystemFace : IDisposable
             _start[k] = _old[k] == "N/A" || !double.IsFinite(load) ? target : Current(k);
             _target[k] = _peak[k] = target;
             changed |= Math.Abs(_start[k] - target) > .0001f;
-            foreach (var sample in history)
+            if (meter != null && meter.Peak((ResourceKind)k, seconds) is { } high)
+                _peak[k] = (float)Math.Clamp(Load(high, k) / 100, 0, 1);
+            else foreach (var sample in history)
             {
                 double n = Load(sample, k);
                 if (double.IsFinite(n)) _peak[k] = Max(_peak[k], (float)Math.Clamp(n / 100, 0, 1));
@@ -156,7 +158,7 @@ internal sealed partial class SystemFace : IDisposable
     void Render(object? sender, object args)
     {
         double now = _clock.Elapsed.TotalSeconds;
-        if (now - _lastPaint < 1d / (_style is MeterStyle.SplitFlap or MeterStyle.TuningScale ? 60 : 30)) return;
+        if (now - _lastPaint < 1d / (_resource != null || _style is MeterStyle.SplitFlap or MeterStyle.TuningScale ? 60 : 30)) return;
         _lastPaint = now;
         _progress = Math.Clamp((float)now / _duration, 0, 1);
         if (_progress >= 1) Animate(false);
@@ -171,7 +173,9 @@ internal sealed partial class SystemFace : IDisposable
     void Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         var ds = args.DrawingSession;
-        if (_compute.Length == 0 && _style == MeterStyle.TuningScale)
+        if (_resource != null)
+            DrawDetail(ds);
+        else if (_compute.Length == 0 && _style == MeterStyle.TuningScale)
             NetworkRidges(ds, 0, _h);
         else switch (_style)
             {

@@ -16,7 +16,7 @@ public static class MeterRanges
 
 // The sampler runs once a second. Keep five minutes at full precision and build
 // the two longer histories continuously so changing the range needs no warm-up.
-public sealed class MeterHistory
+public sealed partial class MeterHistory
 {
     static readonly TimeSpan Gap = TimeSpan.FromSeconds(4);
     readonly Queue<Metrics> _recent = new();
@@ -29,6 +29,7 @@ public sealed class MeterHistory
 
     public void Clear()
     {
+        ClearDetails();
         Latest = null;
         _adapterStart = default;
         _recent.Clear();
@@ -44,7 +45,8 @@ public sealed class MeterHistory
         var previous = Latest;
         Latest = sample;
         if (previous == null) return;
-        if (previous.Adapter != sample.Adapter) _adapterStart = sample.At;
+        AddDetails(previous, sample);
+        if (previous.Adapter != sample.Adapter || previous.Capacity != sample.Capacity) _adapterStart = sample.At;
         if (sample.At == previous.At) return;
         _recent.Enqueue(previous);
         while (_recent.TryPeek(out var point) && (_recent.Count > 600 || sample.At - point.At > TimeSpan.FromMinutes(5)))

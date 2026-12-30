@@ -2,6 +2,25 @@ using HQ;
 using System.Text.Json;
 using System.Net;
 
+if (args.Contains("--system-sensors"))
+{
+    using var sampler = new Sampler();
+    sampler.Read();
+    for (int i = 0; i < 4; i++)
+    {
+        Thread.Sleep(1000);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var sample = sampler.Read();
+        var cpu = sample.Processor;
+        var gpu = sample.Graphics;
+        Console.WriteLine($"Read {watch.Elapsed.TotalMilliseconds:F2} ms. Cores {cpu?.Cores.Length}, {cpu?.GHz:F2} GHz, {cpu?.Watts:F1} W. " +
+            $"GPU {sample.Gpu:F0}% ({gpu?.ThreeD:F0}/{gpu?.Compute:F0}/{gpu?.Decode:F0}/{gpu?.Encode:F0}), {gpu?.Watts:F0} W, {gpu?.Celsius:F0} C. " +
+            $"VRAM {sample.Vram:F1}/{sample.Capacity:F0} G, {gpu?.Shared:F2} shared. " +
+            $"App data: CPU {cpu?.Top != null}, GPU {gpu?.Top != null}, VRAM {gpu?.Allocations.Length}, Network {sample.NetworkApp != null}");
+    }
+    return;
+}
+
 if (args.Contains("--speech-lifetime"))
 {
     Lifetime.Verify();
@@ -59,6 +78,7 @@ for (int mask = 0; mask < (1 << Layout.Count); mask++)
     }
 var prefs = new Preferences();
 MeterHistoryTests.Verify(Assert);
+SystemDetailTests.Verify(Assert);
 var meter = new Metrics(43,29,7.5,4,1,"example");
 Assert(meter.MemoryLabel == "7.5 G" && meter.MemoryLoad == 15.625, "48 G memory scale");
 Assert((meter with { Vram = 48 }).MemoryLoad == 100 && (meter with { Vram = double.NaN }).MemoryLabel == "N/A", "memory extremes");
@@ -498,7 +518,7 @@ if (args.Contains("--ci-sensors") && Environment.GetEnvironmentVariable("GITHUB_
     monitor.Read(); Thread.Sleep(1100);
     var reading = monitor.Read();
     Assert(reading.Cpu is >= 0 and <= 100, "system measurement");
-    Console.WriteLine(reading);
+    Console.WriteLine($"CPU {reading.Cpu:F0}%, {reading.Processor?.Cores.Length} cores, GPU {reading.Gpu:F0}%");
     var peripherals = await Peripherals.Batteries().WaitAsync(TimeSpan.FromSeconds(15));
     Assert(peripherals.All(d => d.Level is >= 0 and <= 100), "Windows battery queries");
     var speakers = await Peripherals.Outputs().WaitAsync(TimeSpan.FromSeconds(15));

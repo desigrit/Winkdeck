@@ -14,6 +14,9 @@ internal sealed partial class MainWindow
     {
         var p = e.GetCurrentPoint(_board).Position;
         _lastTouch = e.GetCurrentPoint(_stage).Position;
+        if (_detailPopup != null && !_detailPopup.TransformToVisual(_board)
+            .TransformBounds(new(0, 0, _detailPopup.Width, _detailPopup.Height)).Contains(p))
+            CloseResource(false);
         if (_quickPanel != null && !InsideQuickPanel(p)) CloseQuickPanel();
         if (_dimming && (p.X < _dimRight - 66 - Layout.DimmerExpansion || p.X > _dimRight ||
             p.Y < _dimY || p.Y > _dimY + 66)) SetDimmer(false);

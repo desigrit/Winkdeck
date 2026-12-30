@@ -13,7 +13,7 @@ internal sealed partial class SystemFace
     const float InlineNumberWidth = 61, InlineUnitWidth = 44;
     InlineReadout? _inline;
 
-    void InlineRates(CanvasDrawingSession ds, Rect area)
+    void InlineRates(CanvasDrawingSession ds, Rect area, bool expanded = false)
     {
         var row = _inline ??= new();
         row.Down.Set(ds.Device, _values[3]);
@@ -28,7 +28,8 @@ internal sealed partial class SystemFace
         const float up = slash + 24.5f;
         const float unit = up + number + InlineNumberWidth + 5;
         const float width = unit + InlineUnitWidth;
-        float scale = Min(1, Min((float)area.Width / 392, (float)area.Height / 78));
+        float scale = expanded ? Min(1.28f, Min((float)area.Width / 320, (float)area.Height / 41))
+            : Min(1, Min((float)area.Width / 392, (float)area.Height / 78));
         float x = (float)(area.X + (area.Width - width * scale) / 2);
         float y = (float)(area.Y + area.Height / 2);
         var before = ds.Transform;
