@@ -63,6 +63,7 @@ internal sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        _azure = AzureRefresh.Restore(_prefs);
         Title = "Winkdeck";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Winkdeck.ico"));
         AppWindow.IsShownInSwitchers = false;
@@ -159,6 +160,7 @@ internal sealed partial class MainWindow : Window
         if (!_loaded || _closed) return;
         GitHubTile();
         UpdatePower();
+        if (_azureRequest != null) AzureTile();
         _systemFace?.AllowMotion(SystemMotion);
     }
 

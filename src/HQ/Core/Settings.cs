@@ -21,6 +21,7 @@ public sealed class Preferences
     public string AzureAccount { get; set; } = "";
     public Guid AzureSubscription { get; set; }
     public Guid AzureTenant { get; set; }
+    public string? AzureCache { get; set; }
     public bool[] Meters { get; set; } = [true, true, true];
     public int Source { get; set; }
     public Place? Location { get; set; }
@@ -86,7 +87,11 @@ public sealed class Preferences
             p.LegacyRows = null;
         }
         p.AzureAccount ??= "";
-        if (p.AzureAccount.Length == 0) p.AzureSubscription = p.AzureTenant = Guid.Empty;
+        if (p.AzureAccount.Length == 0)
+        {
+            p.AzureSubscription = p.AzureTenant = Guid.Empty;
+            p.AzureCache = null;
+        }
         p.GitHubRepo ??= "";
         if (p.GitHubRepo.Equals("desigrit/HQ", StringComparison.OrdinalIgnoreCase))
             p.GitHubRepo = "desigrit/Winkdeck";
@@ -107,13 +112,13 @@ public sealed class Preferences
         File.Move(tmp, FileName, true);
     }
 
-    public static string Protect(string text) => string.IsNullOrEmpty(text) ? "" :
-        Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(text), null, DataProtectionScope.CurrentUser));
+    public static string Protect(string text, byte[]? entropy = null) => string.IsNullOrEmpty(text) ? "" :
+        Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(text), entropy, DataProtectionScope.CurrentUser));
 
-    public static string Reveal(string text)
+    public static string Reveal(string text, byte[]? entropy = null)
     {
         if (string.IsNullOrEmpty(text)) return "";
-        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(text), null, DataProtectionScope.CurrentUser)); }
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(text), entropy, DataProtectionScope.CurrentUser)); }
         catch (Exception e) when (e is CryptographicException or FormatException) { return ""; }
     }
 }

@@ -12,7 +12,8 @@ internal static class AzureBillingTests
         public readonly List<(HttpMethod Method, Uri Uri, string Body)> Requests = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.Headers.Authorization?.ToString() != "Bearer test" || request.RequestUri?.Host != "management.azure.com")
+            if (request.Headers.Authorization?.ToString() != "Bearer test" || request.RequestUri?.Host != "management.azure.com" ||
+                request.Headers.GetValues("ClientType").Single() != "Winkdeck")
                 throw new Exception("Unexpected Azure request");
             var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
             Requests.Add((request.Method, request.RequestUri, body));
@@ -53,6 +54,7 @@ internal static class AzureBillingTests
             available[1].Label == "Old (Disabled)", "show limited subscriptions with their status");
         await VerifyDirectories(check);
         await VerifyProjects(check);
+        await VerifyRefresh(check, usage, invoices);
         var bill = await api.Read(Id, today, default);
         check(bill.Current?.ToString() == "$4.63" && bill.Previous?.ToString() == "$90.46" && bill.Invoiced,
             "Azure exact daily cost and paid bills by service period");
@@ -78,6 +80,81 @@ internal static class AzureBillingTests
         var adjusted = Preferences.Normalize(old);
         check(Layout.Order(adjusted.Tiles).SequenceEqual(new[] { 6, 5, 4, 3, 2, 1, 0, 7 }) && adjusted.Tiles[Layout.Azure].Enabled &&
             !adjusted.Tiles[1].Enabled && adjusted.Tiles[3].W == 524, "Azure appends to a saved seven-card order");
+    }
+
+    static async Task VerifyRefresh(Action<bool, string> check, string usage, string invoices)
+    {
+        var now = new DateTimeOffset(2027, 1, 3, 12, 0, 0, TimeSpan.Zero);
+        var date = DateOnly.FromDateTime(now.UtcDateTime);
+        var limited = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        limited.Headers.RetryAfter = new(TimeSpan.FromSeconds(12));
+        limited.Headers.Add("x-ms-ratelimit-microsoft.costmanagement-qpu-retry-after", "20");
+        limited.Headers.Add("X-MS-RATELIMIT-MICROSOFT.COSTMANAGEMENT-CLIENTTYPE-RETRY-AFTER", "71");
+        limited.Headers.Add("x-ms-ratelimit-microsoft.costmanagement-entity-retry-after", "bad");
+        var unavailable = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        unavailable.Headers.Date = now;
+        unavailable.Headers.RetryAfter = new(now.AddSeconds(55));
+        check(AzureThrottle.RetryDelay(unavailable, now.AddMinutes(-10)) == TimeSpan.FromSeconds(55),
+            "HTTP date uses the server clock");
+        unavailable.Headers.Add("x-ms-retry-after-ms", "60250");
+        check(AzureThrottle.RetryDelay(unavailable, now) == TimeSpan.FromMilliseconds(60250),
+            "millisecond retry delay takes precedence over shorter HTTP date");
+        var invoiceLimit = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        invoiceLimit.Headers.Add("x-ms-ratelimit-microsoft.consumption-retry-after", "45");
+        var http = new Responses(limited, Json(usage), invoiceLimit, Json(invoices), unavailable);
+        using var client = new HttpClient(http);
+        var api = new AzureBilling(client, "test");
+        var state = new AzureRefresh();
+        check(state.ShouldRead(now), "cold start fetches Azure immediately");
+        try { await api.Read(Id, date, default); throw new Exception("Query throttle swallowed"); }
+        catch (AzureThrottle ex) { state = state.Pause(ex, now); }
+        check(http.Requests.Count == 1 && state.WaitMilliseconds(now) == 71000 &&
+            !state.ShouldRead(now.AddSeconds(70), true) && state.ShouldRead(now.AddSeconds(71)),
+            "longest Azure retry header wins over manual refresh and ordinary schedule");
+        now = now.AddSeconds(71);
+        try { await api.Read(Id, date, default); throw new Exception("Invoice throttle swallowed"); }
+        catch (AzureThrottle ex) { state = state.Pause(ex, now); }
+        check(state.WaitMilliseconds(now) == 45000 && state.Statement?.Current?.Amount == 4.63m &&
+            state.PendingInvoice(now.AddHours(4)) == null, "keep new usage when invoice is throttled");
+        var done = await api.Read(Id, date, default, state.PendingInvoice(now.AddSeconds(45)));
+        check(done.Invoiced && http.Requests.Count == 4 && http.Requests[3].Method == HttpMethod.Get,
+            "invoice-only retry skips the cost query");
+        try { await api.Discover(Id, (_, _) => throw new Exception(), default); throw new Exception("Discovery throttle swallowed"); }
+        catch (AzureThrottle ex) { check(ex.Delay == TimeSpan.FromMilliseconds(60250), "directory throttle reaches scheduler"); }
+
+        state = new(done, now);
+        check(state.WaitMilliseconds(now) == 14400000 && !state.ShouldRead(now.AddHours(3)) &&
+            state.ShouldRead(now.AddHours(4)) && state.ShouldRead(now, true), "four-hour cadence and manual refresh");
+        var end = new DateTimeOffset(2027, 1, 31, 23, 58, 0, TimeSpan.Zero);
+        state = new(done, end);
+        check(state.WaitMilliseconds(end) == 120000 && state.ShouldRead(end.AddMinutes(2)), "UTC month rollover");
+        state = state.Pause(new(HttpStatusCode.TooManyRequests, TimeSpan.FromMinutes(5)), end);
+        check(state.WaitMilliseconds(end) == 300000 && !state.ShouldRead(end.AddMinutes(2)),
+            "month rollover cannot override a server cooldown");
+        var fallback = new AzureThrottle(HttpStatusCode.TooManyRequests, null);
+        state = new AzureRefresh(done, now).Pause(fallback, now);
+        check(state.WaitMilliseconds(now) == 60000 &&
+            state.Pause(fallback, now).WaitMilliseconds(now) == 120000 && state.Statement == done,
+            "missing header backs off without losing the statement");
+        if (!OperatingSystem.IsWindows()) return;
+        var prefs = new Preferences { AzureAccount = "selected", AzureSubscription = Id, AzureTenant = Guid.NewGuid() };
+        state.Store(prefs);
+        var restored = AzureRefresh.Restore(prefs);
+        check(restored.Statement?.Daily[0] == 5.13m && restored.Statement.Previous == done.Previous &&
+            restored.Updated == now && restored.RetryAt == state.RetryAt && !restored.ShouldRead(now, true) &&
+            !prefs.AzureCache!.Contains("Daily"), "Windows protected Azure data and cooldown survive restart");
+        var tenant = prefs.AzureTenant;
+        prefs.AzureTenant = Guid.NewGuid();
+        check(AzureRefresh.Restore(prefs).Statement == null, "ignore a different directory");
+        prefs.AzureTenant = tenant; prefs.AzureSubscription = Guid.NewGuid();
+        check(AzureRefresh.Restore(prefs).Statement == null, "ignore a different subscription");
+        prefs.AzureSubscription = Id; prefs.AzureAccount = "different";
+        check(AzureRefresh.Restore(prefs).Statement == null, "ignore a different account");
+        prefs.AzureCache = "damaged";
+        check(AzureRefresh.Restore(prefs).ShouldRead(now), "damaged cache falls back to a fresh read");
+        prefs.AzureAccount = "";
+        state.Store(prefs);
+        check(prefs.AzureCache == null, "disconnect removes the saved billing cache");
     }
 
     static async Task VerifyProjects(Action<bool, string> check)

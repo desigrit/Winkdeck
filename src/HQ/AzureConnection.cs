@@ -15,11 +15,20 @@ internal sealed partial class MainWindow
     AzureDirectory[] _lockedDirectories = [];
     bool _directoryListPartial, _searchedAzure;
     string? _azureUser;
-    AzureStatement? _statement;
+    AzureRefresh _azure = new();
     CancellationTokenSource? _azureRequest;
     string? _azureError;
-    bool _connectingAzure;
-    DateTimeOffset? _updatedAzure;
+    bool _connectingAzure, _manualAzure;
+    bool AzurePaused => _azure.RetryAt > DateTimeOffset.UtcNow;
+    string? AzureRetry => _azure.RetryAt?.ToLocalTime() is { } at
+        ? at.Date == DateTime.Today ? $"Next retry at {at:h:mm:ss tt}" : $"Next retry {at:MMM d, h:mm tt}" : null;
+
+    void SaveAzure(AzureRefresh state)
+    {
+        _azure = state;
+        _azure.Store(_prefs);
+        Save();
+    }
 
     static InteractiveBrowserCredential AzureCredential(AuthenticationRecord? record, Guid tenant = default)
     {
@@ -68,7 +77,7 @@ internal sealed partial class MainWindow
     // Only this explicit Settings action may open the Microsoft sign-in page.
     async Task ConnectAzure(Guid tenant = default)
     {
-        if (_connectingAzure || App.Testing) return;
+        if (_connectingAzure || AzurePaused || App.Testing) return;
         _azureRequest?.Cancel();
         using var action = CancellationTokenSource.CreateLinkedTokenSource(Lifetime);
         _azureRequest = action;
@@ -81,14 +90,17 @@ internal sealed partial class MainWindow
             var credential = AzureCredential(null, tenant);
             var record = await credential.AuthenticateAsync(AzureScope, action.Token);
             var api = await Billing(credential, action.Token);
-            var result = await DiscoverAzure(api, record, action.Token);
+            AzureDiscovery? result = null;
+            AzureThrottle? pause = null;
+            try { result = await DiscoverAzure(api, record, action.Token); }
+            catch (AzureThrottle error) { pause = error; }
             action.Token.ThrowIfCancellationRequested();
             using var stream = new MemoryStream();
             record.Serialize(stream, action.Token);
             _prefs.AzureAccount = Preferences.Protect(Encoding.UTF8.GetString(stream.ToArray()));
             _azureUser = record.Username;
             SetDirectories(result);
-            ChooseAzure(_subscriptions.Length == 1 ? _subscriptions[0] : null);
+            ChooseAzure(_subscriptions.Length == 1 ? _subscriptions[0] : null, pause);
         }
         catch (OperationCanceledException) { _azureError = "Sign-in canceled. Try again when you’re ready."; }
         catch (Exception) { _azureError = "Couldn’t connect to Azure. Check your account and try again."; }
@@ -100,16 +112,17 @@ internal sealed partial class MainWindow
         }
     }
 
-    void ChooseAzure(AzureSubscription? subscription)
+    void ChooseAzure(AzureSubscription? subscription, AzureThrottle? pause = null)
     {
         if (!_connectingAzure) _azureRequest?.Cancel();
         _prefs.AzureSubscription = subscription?.Id ?? Guid.Empty;
         _prefs.AzureTenant = subscription?.Directory?.Id ?? Guid.Empty;
-        _statement = null; _updatedAzure = null; _azureError = null;
-        bool enable = subscription != null;
+        _manualAzure = false;
+        _azureError = null;
+        bool enable = subscription != null || pause != null;
         bool changed = enable && !_prefs.Tiles[Layout.Azure].Enabled;
         if (enable) _prefs.Tiles[Layout.Azure].Enabled = true;
-        Save();
+        SaveAzure(pause == null ? new() : new AzureRefresh().Pause(pause, DateTimeOffset.UtcNow));
         if (changed) Relayout();
         if (!_connectingAzure) ShowAzure();
         if (enable) Wake(_azureSignal);
@@ -121,23 +134,27 @@ internal sealed partial class MainWindow
         else
         {
             _azureRequest?.Cancel();
-            _statement = null; _updatedAzure = null; _azureError = null;
+            _manualAzure = false;
         }
     }
 
-    static int AzureInterval()
-    {
-        var now = DateTime.UtcNow;
-        var next = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
-        return (int)Math.Clamp((next - now).TotalMilliseconds, 1000, 1800000);
-    }
+    int AzureInterval() => !_prefs.Tiles[Layout.Azure].Enabled || _connectingAzure
+        ? (int)TimeSpan.FromHours(4).TotalMilliseconds : _azure.WaitMilliseconds(DateTimeOffset.UtcNow);
 
     async Task AzureRead()
     {
         if (!_prefs.Tiles[Layout.Azure].Enabled || _prefs.AzureAccount.Length == 0 || _connectingAzure || App.Testing) return;
+        var now = DateTimeOffset.UtcNow;
+        bool due = _azure.ShouldRead(now, _manualAzure);
+        _manualAzure = false;
+        // Opening Settings after a warm restart can populate the directory
+        // picker without repeating a fresh cost query.
+        if (!due && (AzurePaused || _searchedAzure || _settings == null || _page != AzurePage)) return;
         var subscription = _prefs.AzureSubscription;
         using var read = CancellationTokenSource.CreateLinkedTokenSource(Lifetime);
         _azureRequest = read;
+        _azureError = null;
+        ShowAzure();
         try
         {
             string saved = Preferences.Reveal(_prefs.AzureAccount);
@@ -158,26 +175,34 @@ internal sealed partial class MainWindow
                     return;
                 }
             }
-            if (subscription == Guid.Empty) return;
+            if (subscription == Guid.Empty)
+            {
+                if (_azure.RetryAt != null) SaveAzure(new());
+                return;
+            }
+            if (!due) return;
             var directory = _subscriptions.FirstOrDefault(s => s.Id == subscription)?.Directory?.Id ?? _prefs.AzureTenant;
             var api = await Billing(AzureCredential(record, directory), read.Token);
-            var data = await api.Read(subscription, DateOnly.FromDateTime(DateTime.UtcNow), read.Token);
+            now = DateTimeOffset.UtcNow;
+            var pending = _azure.PendingInvoice(now);
+            var data = await api.Read(subscription, DateOnly.FromDateTime(now.UtcDateTime), read.Token, pending);
             read.Token.ThrowIfCancellationRequested();
-            _statement = data;
-            _updatedAzure = DateTimeOffset.Now;
-            _azureError = null;
+            SaveAzure(new(data, pending == null ? now : _azure.Updated));
         }
         catch (OperationCanceledException) when (read.IsCancellationRequested) { }
+        catch (AzureThrottle error) when (!read.IsCancellationRequested)
+        {
+            SaveAzure(_azure.Pause(error, DateTimeOffset.UtcNow));
+        }
         catch (Exception ex) when (!read.IsCancellationRequested)
         {
+            if (_azure.RetryAt != null) SaveAzure(new(_azure.Statement, _azure.Updated));
             _azureError = ex switch
             {
                 AuthenticationFailedException or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized }
                     => "Sign in to Azure again.",
                 HttpRequestException { StatusCode: HttpStatusCode.Forbidden }
                     => "Check Cost Management Reader access for this subscription.",
-                HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests }
-                    => "Azure is limiting requests. Winkdeck will retry automatically.",
                 InvalidDataException => "Azure returned incompatible billing data.",
                 _ => "Couldn’t refresh Azure. Check your connection."
             };
@@ -207,31 +232,39 @@ internal sealed partial class MainWindow
             return;
         }
         if (!string.IsNullOrWhiteSpace(_azureUser)) Hint(_azureUser);
-        if (_updatedAzure is { } updated)
-            Hint($"Updated {updated:g}   ·   Refreshes every 30 minutes");
+        if (_azure.Updated is { } updated)
+            Hint($"Updated {updated.ToLocalTime():g}   ·   Refreshes every 4 hours");
+        else Hint("Refreshes every 4 hours");
+        bool enabled = _prefs.Tiles[Layout.Azure].Enabled;
+        if (enabled && AzurePaused) Hint($"Azure is limiting requests. {AzureRetry}.");
+        if (enabled && !_manualAzure && !_searchedAzure && !AzurePaused && _azureError == null && _azureRequest == null)
+            Wake(_azureSignal);
         var line = Row();
         var refresh = line.At(Btn("Refresh", () =>
         {
+            if (AzurePaused || _azureRequest != null) return;
+            _manualAzure = true;
             SetDirectories(null);
             _azureError = null;
             Wake(_azureSignal);
             ShowAzure();
         }, size: 20), 0, 0, 160, 56);
-        refresh.IsEnabled = _prefs.Tiles[Layout.Azure].Enabled && _azureRequest == null;
-        line.At(Btn("Switch account", () => _ = ConnectAzure(), size: 20), 172, 0, 220, 56);
+        refresh.IsEnabled = enabled && !AzurePaused && _azureRequest == null && !_manualAzure;
+        line.At(Btn("Switch account", () => _ = ConnectAzure(), size: 20), 172, 0, 220, 56).IsEnabled = !AzurePaused;
         line.At(Btn("Disconnect", () =>
         {
             _prefs.AzureAccount = ""; _azureUser = null; SetDirectories(null);
             ChooseAzure(null);
         }, size: 20), 404, 0, 184, 56);
+        if (enabled && AzurePaused && _subscriptions.Length == 0 && _lockedDirectories.Length == 0) return;
         Hint("Subscription", true);
-        if (!_prefs.Tiles[Layout.Azure].Enabled && _subscriptions.Length == 0)
+        if (!enabled)
             Row().At(Btn("Show Azure card", () =>
             {
                 _prefs.Tiles[Layout.Azure].Enabled = true;
                 Relayout(); Save(); Wake(_azureSignal); ShowAzure();
             }, size: 20), 0, 0, 228, 56);
-        else if (_subscriptions.Length == 0 && _azureError == null)
+        else if (_subscriptions.Length == 0 && _azureError == null && !AzurePaused)
             Hint(!_searchedAzure ? "Checking your Azure directories…" :
                 _lockedDirectories.Length > 0 ? "Sign in to the directory that holds your subscription." :
                 "No subscriptions found. For Visual Studio credits, use the Microsoft account that activated the benefit.");
@@ -241,17 +274,20 @@ internal sealed partial class MainWindow
             bool selected = _prefs.AzureSubscription == sub.Id;
             var button = Row().At(Btn(sub.Label, () => ChooseAzure(sub), selected ? "\uE73E" : null, 21,
                 selected ? Ink : Pad, selected ? Bg : Ink), 0, 0, 702, 58);
+            // Keep the selection legible when WinUI applies its disabled style.
+            if (selected) button.Resources["ButtonBackgroundDisabled"] = Brush(Ink);
+            button.IsEnabled = !AzurePaused && !selected;
             AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
             ToolTipService.SetToolTip(button, $"{sub.Directory?.Name} · {sub.Id}");
         }
         foreach (var directory in _lockedDirectories)
         {
             var option = Btn($"Sign in to {directory.Name}", () => _ = ConnectAzure(directory.Id), size: 20);
-            Row().At(option, 0, 0, 702, 56);
+            Row().At(option, 0, 0, 702, 56).IsEnabled = !AzurePaused;
         }
         if (_subscriptions.Length > 0)
             Hint("Daily costs are estimates before credits. If there’s no invoice, Winkdeck shows last month’s cost.");
-        if (_searchedAzure || _azureError != null) DirectorySignIn();
+        if (!AzurePaused && (_searchedAzure || _azureError != null)) DirectorySignIn();
     }
 
     void DirectorySignIn()
