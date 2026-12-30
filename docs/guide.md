@@ -60,7 +60,7 @@ Winkdeck runs on the companion display with an icon in the Windows notification 
 
 ### Home
 
-Open **Settings > Tiles > Home**, enter the Bridge’s local IPv4 address, press its physical link button and tap **Pair**. Pin the lights, rooms and zones you want. Only devices your Hue Bridge exposes appear. Google Home can keep using the same Bridge.
+Open **Settings > Tiles > Home**, enter the Bridge’s local IPv4 address, press its physical link button and tap **Pair**. Pin the lights, rooms and zones you want. Tap **Hue Bridge** to change the connection later. Only devices your Hue Bridge exposes appear. Google Home can keep using the same Bridge.
 
 Tap the light name, switch or background to turn a favorite on or off. Swipe anywhere across a dimmable favorite for brightness. Tap the palette beside the percentage or the current scene name for colors and scenes. The app pins the local HTTPS certificate at pairing. Pair again after a Bridge certificate change.
 
@@ -83,7 +83,7 @@ In **Settings > Tiles > Weather**, search for a city or postal code and select t
 
 In **Settings > Tiles > System**, choose the meters you want to see and preview how they fit above live captions. One style applies to the card and the top bar.
 
-![Winkdeck settings with Tide selected and a live preview of the System card](media/system-settings.png)
+![Inspector with Tide selected and previews of the System tile and caption bar](media/system-settings.png)
 
 | Style | What to look for |
 | --- | --- |
