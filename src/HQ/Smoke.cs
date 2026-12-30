@@ -95,6 +95,9 @@ internal sealed partial class MainWindow
         }
         void CheckText()
         {
+            if (viewer.ComputedVerticalScrollBarVisibility != Visibility.Collapsed ||
+                viewer.VerticalScrollMode == ScrollMode.Disabled || !viewer.IsTabStop)
+                throw new Exception("The transcript must scroll without a visible scrollbar");
             var rendered = reader.History.Children.Cast<TextBlock>().SelectMany(b => b.Text.Split('\n')).Append(reader.Current.Text);
             if (!rendered.SequenceEqual(buffer.Lines)) throw new Exception("Caption history does not match speech");
         }

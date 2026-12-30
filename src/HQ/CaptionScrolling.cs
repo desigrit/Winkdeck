@@ -12,78 +12,16 @@ internal sealed class CaptionScrollViewer : UserControl
 {
     public ScrollViewer Viewer { get; }
     internal event Action<int, double?>? ScrollRequested;
-    internal event Action? ScrollCompleted;
-    internal bool IsScrollBarDragging { get; private set; }
-    ScrollBar? _bar;
-    double _barOffset;
-    readonly PointerEventHandler _pressed, _released;
 
     public CaptionScrollViewer(FrameworkElement content)
     {
         this.Named("Live transcript");
         Viewer = Ui.Scroll(content);
+        Viewer.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
         Viewer.VerticalAnchorRatio = 0;
         Viewer.IsTabStop = true;
         Content = Viewer;
         AutomationProperties.SetAccessibilityView(Viewer, AccessibilityView.Raw);
-        _pressed = (_, _) => { _barOffset = Viewer.VerticalOffset; IsScrollBarDragging = true; };
-        _released = (_, _) => EndBarScroll();
-        Viewer.Loaded += (_, _) => AttachScrollBar();
-        Viewer.Unloaded += (_, _) => DetachScrollBar();
-    }
-
-    void DetachScrollBar()
-    {
-        if (_bar is not null)
-        {
-            _bar.Scroll -= OnBarScroll;
-            _bar.RemoveHandler(PointerPressedEvent, _pressed);
-            _bar.RemoveHandler(PointerReleasedEvent, _released);
-            _bar.RemoveHandler(PointerCaptureLostEvent, _released);
-        }
-        _bar = null;
-        IsScrollBarDragging = false;
-    }
-
-    void AttachScrollBar()
-    {
-        DetachScrollBar();
-        _bar = FindVerticalBar(Viewer);
-        if (_bar is null) return;
-        _bar.Scroll += OnBarScroll;
-        _bar.AddHandler(PointerPressedEvent, _pressed, true);
-        _bar.AddHandler(PointerReleasedEvent, _released, true);
-        _bar.AddHandler(PointerCaptureLostEvent, _released, true);
-    }
-
-    static ScrollBar? FindVerticalBar(DependencyObject parent)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is ScrollBar bar && bar.Orientation == Orientation.Vertical) return bar;
-            if (FindVerticalBar(child) is { } found) return found;
-        }
-        return null;
-    }
-
-    void OnBarScroll(object sender, ScrollEventArgs e)
-    {
-        if (e.ScrollEventType == ScrollEventType.EndScroll) { EndBarScroll(); return; }
-        var direction = e.ScrollEventType switch
-        {
-            ScrollEventType.First or ScrollEventType.SmallDecrement or ScrollEventType.LargeDecrement => -1,
-            ScrollEventType.Last or ScrollEventType.SmallIncrement or ScrollEventType.LargeIncrement => 1,
-            _ => Math.Sign(e.NewValue - (IsScrollBarDragging ? _barOffset : Viewer.VerticalOffset)),
-        };
-        _barOffset = e.NewValue;
-        ScrollRequested?.Invoke(direction, e.NewValue);
-    }
-
-    void EndBarScroll()
-    {
-        IsScrollBarDragging = false;
-        ScrollCompleted?.Invoke();
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new CaptionScrollPeer(this);
@@ -162,7 +100,6 @@ internal sealed class CaptionScrollFollower : IDisposable
         _animationsEnabled = animationsEnabled;
         _lastOffset = viewer.VerticalOffset;
         host.ScrollRequested += OnScrollRequested;
-        host.ScrollCompleted += OnScrollCompleted;
         viewer.ViewChanged += OnViewChanged;
         viewer.DirectManipulationStarted += OnManipulationStarted;
         viewer.DirectManipulationCompleted += OnManipulationCompleted;
@@ -242,11 +179,6 @@ internal sealed class CaptionScrollFollower : IDisposable
     void OnManipulationCompleted(object? sender, object e)
     {
         _manipulating = false;
-        OnScrollCompleted();
-    }
-
-    void OnScrollCompleted()
-    {
         _navigationPending = false;
         Changed?.Invoke();
         RequestFollow();
@@ -267,7 +199,7 @@ internal sealed class CaptionScrollFollower : IDisposable
 
     void FollowAfterLayout()
     {
-        if (_disposed || _changingView || IsJumping || _manipulating || _host.IsScrollBarDragging) return;
+        if (_disposed || _changingView || IsJumping || _manipulating) return;
         _changingView = true;
         try
         {
@@ -292,7 +224,7 @@ internal sealed class CaptionScrollFollower : IDisposable
         SetFollowing(true);
         _viewer.UpdateLayout();
         var distance = _viewer.ScrollableHeight - _viewer.VerticalOffset;
-        if (animate && _animationsEnabled() && distance > .5 && !_manipulating && !_host.IsScrollBarDragging)
+        if (animate && _animationsEnabled() && distance > .5 && !_manipulating)
         {
             _jumpFrom = _viewer.VerticalOffset;
             _jumpSeconds = JumpDurationSeconds(distance, _viewer.ViewportHeight);
@@ -307,7 +239,7 @@ internal sealed class CaptionScrollFollower : IDisposable
 
     void OnJumpFrame(object? sender, object e)
     {
-        if (_disposed || !IsFollowing || _manipulating || _host.IsScrollBarDragging)
+        if (_disposed || !IsFollowing || _manipulating)
         {
             StopJump();
             return;
@@ -342,7 +274,6 @@ internal sealed class CaptionScrollFollower : IDisposable
         _disposed = true;
         StopJump();
         _host.ScrollRequested -= OnScrollRequested;
-        _host.ScrollCompleted -= OnScrollCompleted;
         _viewer.ViewChanged -= OnViewChanged;
         _viewer.DirectManipulationStarted -= OnManipulationStarted;
         _viewer.DirectManipulationCompleted -= OnManipulationCompleted;
