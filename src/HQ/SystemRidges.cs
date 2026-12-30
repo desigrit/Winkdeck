@@ -54,6 +54,15 @@ internal sealed partial class SystemFace
             Arrow(ds, k, l + 7, y - 15, 17);
             Text(ds, Labels[k], l + 25, y - 15, 115, 18, _muted);
             Text(ds, Reading(k), l, y + 14, 140, 24, _ink);
+        }
+        MirroredTraffic(ds, plot, span, mid, amplitude);
+    }
+
+    void MirroredTraffic(CanvasDrawingSession ds, float plot, float span, float mid, float amplitude)
+    {
+        for (int j = 0; j < 2; j++)
+        {
+            int k = 3 + j;
             float direction = j == 0 ? 1 : -1;
             Trace(ds, k, plot, mid - direction * (amplitude + 3), span, direction * amplitude, _colors[k], 1);
         }
