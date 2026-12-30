@@ -50,6 +50,8 @@ Winkdeck runs Sunno’s caption engine in a background process. On supported NVI
 
 Microphone uses your Windows input, PC audio follows playback and Both uses the two default devices. Choose a source before or during listening. Winkdeck remembers the choice.
 
+You can scroll back to the first caption of the session, even after changing audio sources. Scroll up to read at your own pace while new words arrive. Scroll back down near the bottom or tap **Skip to current** to follow live speech again.
+
 **Stop** ends capture, clears text immediately and restores the dashboard. Nothing is recorded. The speech model stays loaded for five idle minutes so a quick restart skips loading. If capture is unavailable, check Windows audio devices and microphone access for desktop apps.
 
 ### System tray

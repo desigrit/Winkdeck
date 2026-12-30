@@ -121,6 +121,7 @@ internal sealed partial class MainWindow : Window
             StopBranchFlow();
             StopPowerEdge();
             _systemFace?.Dispose();
+            _transcript?.Dispose();
             DisposeSystemPreviews();
             _closed = true; _tray.Dispose(); _clock.Stop(); _life.Cancel(); _speech.Dispose(); StopServices();
         };

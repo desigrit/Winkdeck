@@ -34,7 +34,7 @@ internal static class Lifetime
         Process Begin(int source, string model)
         {
             client.Start(source, model);
-            Require(client.Buffer.Live && client.Buffer.Lines.Length == 0, "New session starts blank");
+            Require(client.Buffer.Live && client.Buffer.Lines.Count == 0, "New session starts blank");
             PumpUntil(HasCaption, 150);
             Require(File.ReadAllText(Path.ChangeExtension(pidFile, "model")) == model, $"Sunno transcribed with {model}");
             var process = Process.GetProcessById(int.Parse(File.ReadAllText(pidFile)));
@@ -44,7 +44,7 @@ internal static class Lifetime
         using var original = Begin(0, "small");
         DateTime firstStart = original.StartTime;
         client.Stop();
-        Require(!client.Buffer.Live && client.Buffer.Lines.Length == 0, "Stop cleared text");
+        Require(!client.Buffer.Live && client.Buffer.Lines.Count == 0, "Stop cleared text");
         var idle = Stopwatch.StartNew();
         PumpUntil(() => idle.Elapsed.TotalSeconds >= 240, 245);
         Require(!original.HasExited, "Model stayed warm for four minutes");

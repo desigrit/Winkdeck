@@ -374,7 +374,7 @@ using (var client = new Speech(deferred.Enqueue))
 }
 var now = DateTimeOffset.UtcNow;
 int session = c.Start();
-Assert(c.Apply(session, "device", 0, "cuda") && c.Device == "cuda" && c.Lines.Length == 0, "GPU status stays out of captions");
+Assert(c.Apply(session, "device", 0, "cuda") && c.Device == "cuda" && c.Lines.Count == 0, "GPU status stays out of captions");
 Assert(c.Apply(session, "device", 0, "cpu") && c.Device == "cpu", "CPU fallback status");
 c.Apply(session, "partial", 0, "Start");
 c.Apply(session, "final", 0, "Started");
@@ -386,11 +386,38 @@ Assert(!c.Apply(session, "partial", 0, "late") && c.Apply(nextSession, "final", 
     c.Lines.SequenceEqual(new[] { "Started", "Next" }), "switching sources preserves visible lines and ignores stale audio");
 c.Stop(now);
 Assert(c.Device == null && !c.Apply(session, "device", 0, "cuda"), "discard late device status");
-Assert(!c.Live && c.Lines.Length == 0 && c.Expiry == now.AddMinutes(5), "clear on stop");
+Assert(!c.Live && c.Lines.Count == 0 && c.Expiry == now.AddMinutes(5), "clear on stop");
 c.Start();
 Assert(c.Expiry == null && !c.Apply(session, "final", 1, "late"), "ignore stale session and timer");
 c.Stop(now.AddMinutes(6));
 Assert(c.Expiry == now.AddMinutes(11), "restart timeout");
+var conversation = new CaptionBuffer();
+int input = conversation.Start();
+for (int i = 0; i < 10000; i++)
+    conversation.Apply(input, "final", i, $"Line {i}");
+Assert(conversation.Lines.SequenceEqual(Enumerable.Range(0, 10000).Select(i => $"Line {i}")),
+    "the first through last captions survive a long session");
+Assert(!conversation.Apply(input, "discard", 0, "") && !conversation.Apply(input, "partial", 0, "late"),
+    "old final captions remain final");
+int switched = conversation.Start();
+conversation.Apply(switched, "partial", 3, "last");
+conversation.Apply(switched, "partial", 1, "earlier");
+conversation.Apply(switched, "partial", 2, "discard this");
+conversation.Apply(switched, "final", 1, "corrected");
+conversation.Apply(switched, "discard", 2, "");
+Assert(!conversation.Apply(input, "final", 10001, "old input") && conversation.Lines.Count == 10002 &&
+    conversation.Lines[0] == "Line 0" && conversation.Lines[^3] == "Line 9999" &&
+    conversation.Lines[^2] == "corrected" && conversation.Lines[^1] == "last",
+    "switch inputs without losing history, preserve ordering, revisions and discards");
+int both = conversation.Start();
+conversation.Apply(both, "final", 0, "both");
+Assert(conversation.Lines.Count == 10003 && conversation.Lines[^2] == "last" && conversation.Lines[^1] == "both",
+    "switching again keeps the visible partial and accepts reused line IDs");
+conversation.Stop(now);
+int fresh = conversation.Start();
+Assert(conversation.Lines.Count == 0 && !conversation.Apply(both, "final", 2, "late") &&
+    conversation.Apply(fresh, "final", 0, "new") && conversation.Lines.Single() == "new",
+    "stop removes the full transcript and isolates a quick restart");
 var h = new History();
 h.Add(now, 18);
 h.Add(now.AddMinutes(59), 31);

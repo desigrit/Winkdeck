@@ -303,15 +303,18 @@ internal sealed partial class MainWindow
         }
     }
 
-    TextBlock? _speechText, _prior, _captionStatus;
+    TextBlock? _captionStatus;
+    CaptionTranscript? _transcript;
     Button? _stopButton;
-    ScrollViewer? _scroll, _queuedScroll;
     bool _modelRequest, _captionLayout;
     static readonly string[] Sources = ["Microphone", "PC audio", "Both"];
 
     void CaptionsTile()
     {
-        var c = _panels[0]; c.Children.Clear();
+        var c = _panels[0];
+        // Rebuild the controls without detaching a reader partway through a scroll.
+        for (int i = c.Children.Count - 1; i >= 0; i--)
+            if (c.Children[i] != _transcript?.Panel) c.Children.RemoveAt(i);
         _captionLayout = Listening;
         _stopButton = null; _captionStatus = null;
         if (!_boxes.TryGetValue(0, out var b)) return;
@@ -362,15 +365,9 @@ internal sealed partial class MainWindow
             stop.CornerRadius = new(39);
             var square = Round(Black, 5); square.Width = square.Height = 22;
             ((StackPanel)stop.Content).Children.Insert(0, square);
-            var lines = new StackPanel { Spacing = 20, VerticalAlignment = VerticalAlignment.Bottom };
-            _prior = Text("", snug ? 38 : 46, "C2C6CE").Type(450, -35); _prior.TextWrapping = TextWrapping.Wrap;
-            _speechText = Text("", snug ? 48 : 59, White, true).Type(540, -35); _speechText.TextWrapping = TextWrapping.Wrap;
-            AutomationProperties.SetLiveSetting(_speechText, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-            lines.Children.Add(_prior); lines.Children.Add(_speechText);
-            var reading = new Grid { MinHeight = h - 172, Children = { lines } };
-            _scroll = c.At(Scroll(reading), 41, 127, w - 82, h - 172);
-            var viewer = _scroll;
-            reading.SizeChanged += (_, _) => FollowTranscript(viewer);
+            _transcript ??= new CaptionTranscript(_speech.Buffer, () => Motion);
+            _transcript.Place(w, h, snug);
+            if (_transcript.Panel.Parent == null) c.Children.Add(_transcript.Panel);
             UpdateWords();
         }
         else
@@ -419,20 +416,13 @@ internal sealed partial class MainWindow
         }
         _speech.Start(_prefs.Source, _prefs.Model);
     }
-    void StopListening()
-    {
-        if (_speechText != null) _speechText.Text = "";
-        if (_prior != null) _prior.Text = "";
-        _speech.Stop();
-    }
+    void StopListening() => _speech.Stop();
     void SpeechChanged()
     {
         if (!Listening)
         {
-            if (_speechText != null) _speechText.Text = "";
-            if (_prior != null) _prior.Text = "";
-            _speechText = _prior = null;
-            _scroll = null;
+            _transcript?.Dispose();
+            _transcript = null;
         }
         if (_captionLayout != Listening) Relayout();
         else if (Listening) UpdateWords();
@@ -440,8 +430,8 @@ internal sealed partial class MainWindow
     }
     void UpdateWords()
     {
-        if (_speechText == null || _scroll == null || _captionStatus == null) return;
-        var lines = _speech.Buffer.Lines;
+        if (_transcript == null || _captionStatus == null) return;
+        bool empty = _speech.Buffer.Lines.Count == 0;
         string status = _speech.Buffer.Status;
         bool audioError = status.StartsWith("Check ") || status.StartsWith("Audio unavailable");
         _captionStatus.Text = status switch
@@ -449,33 +439,15 @@ internal sealed partial class MainWindow
             "Listening" => "Listening",
             "Connecting to audio" => "Connecting",
             _ when status.StartsWith("Downloading") => "Downloading",
-            _ when audioError => lines.Length == 0 ? "Check audio" : "Check the source and Windows permissions",
+            _ when audioError => empty ? "Check audio" : "Check the source and Windows permissions",
             _ => "Preparing"
         };
-        _captionStatus.FontSize = audioError && lines.Length > 0 ? 20 : 33;
+        _captionStatus.FontSize = audioError && !empty ? 20 : 33;
         if (status == "Listening" && _modelInfo.Length > 0)
         {
             int index = Array.FindIndex(_modelInfo, s => s.Id == _speech.CurrentModel);
             if (index >= 0 && !_modelInfo[index].Ready) _modelInfo[index] = _modelInfo[index] with { Ready = true };
         }
-        var current = lines.LastOrDefault() ?? (status == "Listening" ? "Waiting for speech" : status);
-        var prior = string.Join("\n", lines.SkipLast(1).TakeLast(3));
-        if (_speechText.Text == current && _prior!.Text == prior) return;
-        _speechText.Text = current;
-        _prior!.Text = prior;
-        FollowTranscript(_scroll);
-    }
-
-    // Layout can finish after text changes, especially when the window is
-    // inactive. Coalesce updates and follow the final, wrapped height.
-    void FollowTranscript(ScrollViewer scroll)
-    {
-        if (_scroll != scroll || _queuedScroll == scroll || !Listening) return;
-        _queuedScroll = scroll;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (_queuedScroll == scroll) _queuedScroll = null;
-            if (Listening && _scroll == scroll) { scroll.UpdateLayout(); scroll.ChangeView(null, scroll.ScrollableHeight, null, true); }
-        });
+        if (empty) _transcript.Current.Text = status == "Listening" ? "Waiting for speech" : status;
     }
 }
