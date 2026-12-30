@@ -171,7 +171,7 @@ internal sealed partial class SystemFace : IDisposable
     void Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         var ds = args.DrawingSession;
-        if (_compute.Length == 0 && _style is MeterStyle.Tide or MeterStyle.TuningScale)
+        if (_compute.Length == 0 && _style == MeterStyle.TuningScale)
             NetworkRidges(ds, 0, _h);
         else switch (_style)
             {
@@ -223,7 +223,7 @@ internal sealed partial class SystemFace : IDisposable
 
     // Body layout is independent of the header, even at the minimum 345 x 244.
     float Margin => _w < 420 ? 18 : 24;
-    float Footer => !_network ? 0 : _compute.Length == 0 ? _h : Math.Clamp(_h * .29f, 55, 91);
+    float Footer => !_network ? 0 : Math.Clamp(_h * .29f, 55, 91);
 
     void Rates(CanvasDrawingSession ds, float left, float y, float width, float height)
     {
@@ -241,6 +241,7 @@ internal sealed partial class SystemFace : IDisposable
         _surface.Draw -= Draw;
         if (_surface.Parent is Canvas host) host.Children.Remove(_surface);
         _surface.RemoveFromVisualTree();
+        _inline?.Dispose();
         foreach (var format in _fonts.Values) format.Dispose();
         _fonts.Clear();
     }

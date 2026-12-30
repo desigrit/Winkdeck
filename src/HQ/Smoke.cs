@@ -206,6 +206,31 @@ internal sealed partial class MainWindow
                 return bytes;
             }
 
+            void CheckInline(byte[] pixels, string expectedRates)
+            {
+                var surface = _panels[5].Children.OfType<CanvasControl>().Single();
+                if (!AutomationProperties.GetName(surface).EndsWith(expectedRates, StringComparison.Ordinal))
+                    throw new Exception("Expected both accessible Tide readings: " + expectedRates);
+
+                // Find the two arrows in the dark card or caption bar. Both
+                // directions must share one line, with download on the left.
+                var b = _boxes[5];
+                int left = b.X + (_compact ? b.Width - 392 : 0);
+                int center = b.Y + (_compact ? b.Height / 2 :
+                    b.Height - (int)((Math.Clamp((b.Height - 58) * .29, 55, 91) + 9) / 2));
+                int down = 0, up = 0, lastDown = 0, firstUp = 1920;
+                for (int y = center - 12; y <= center + 12; y++)
+                for (int x = left; x < b.X + b.Width; x++)
+                {
+                    int i = (y * 1920 + x) * 4;
+                    int blue = pixels[i], green = pixels[i + 1], red = pixels[i + 2];
+                    if (green - red > 36 && green - blue > 10) { down++; lastDown = Math.Max(x, lastDown); }
+                    if (blue - red > 42 && blue - green > 25) { up++; firstUp = Math.Min(x, firstUp); }
+                }
+                if (down < 20 || up < 20 || firstUp - lastDown < 55 || firstUp - lastDown > 160)
+                    throw new Exception($"Tide Inline arrows: {down} down, {up} up, gap {firstUp - lastDown}");
+            }
+
             async Task CheckResolution()
             {
                 void CheckScale(float expected)
@@ -668,14 +693,19 @@ internal sealed partial class MainWindow
             {
                 _prefs.MeterStyle = style;
                 MetersTile();
-                await Capture("system-" + style, 350);
+                var card = await Capture("system-" + style, 350);
                 if (_systemFace is not { Frames: > 0 }) throw new Exception("System view did not draw " + style);
                 CheckHeaders();
-                if (style == MeterStyle.Tide) await CheckResolution();
+                if (style == MeterStyle.Tide)
+                {
+                    CheckInline(card, "Download 23.6 Mbps, Upload 11.0 Mbps");
+                    await CheckResolution();
+                }
                 Sample(new(94, 98, 43.2, 1337, 300, "demo") { At = normalSample.At });
                 if (style == MeterStyle.Tide)
                 {
                     var high = await Capture("system-tide-high", 840);
+                    CheckInline(high, "Download 1.3 Gbps, Upload 0.3 Gbps");
                     var tideBox = _boxes[5];
                     // Check the rendered interior above the CPU label. A 94% fill
                     // must reach the upper 15%, even with the ripple and inset.
@@ -804,7 +834,18 @@ internal sealed partial class MainWindow
             {
                 _prefs.MeterStyle = style;
                 MetersTile();
-                await Capture("system-narrow-" + style, 230);
+                if (style == MeterStyle.Tide)
+                {
+                    Sample(normalSample with { Down = 0, Up = .1 });
+                    CheckInline(await Capture("system-narrow-Tide", 230), "Download 0.0 Mbps, Upload 0.1 Mbps");
+                    _prefs.Meters = [false, false, true];
+                    Sample(normalSample with { Down = 99.9, Up = 98.7 });
+                    MetersTile();
+                    CheckInline(await Capture("system-network-only", 230), "Download 99.9 Mbps, Upload 98.7 Mbps");
+                    _prefs.Meters = enabledMeters;
+                    _metrics.Add(normalSample);
+                }
+                else await Capture("system-narrow-" + style, 230);
                 CheckHeaders();
             }
             _prefs.MeterStyle = MeterStyle.Classic;
@@ -917,7 +958,8 @@ internal sealed partial class MainWindow
             {
                 _prefs.MeterStyle = style;
                 MetersTile();
-                await Capture("system-strip-" + style, 300);
+                var stripShot = await Capture("system-strip-" + style, 300);
+                if (style == MeterStyle.Tide) CheckInline(stripShot, "Download 23.6 Mbps, Upload 11.0 Mbps");
                 if (_systemFace is not { Frames: > 0 }) throw new Exception("Compact System did not draw " + style);
             }
             _prefs.MeterStyle = MeterStyle.Classic; MetersTile();

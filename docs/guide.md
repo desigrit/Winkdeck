@@ -88,7 +88,7 @@ In **Settings > System**, choose the meters you want to see and preview how they
 | Style | What to look for |
 | --- | --- |
 | Classic | CPU, GPU and a dashed VRAM trace share a timeline. Download and upload have a separate graph. This is the default. |
-| Tide | Each level fills from the bottom to the top. A notch marks a higher reading in the selected window. |
+| Tide | Each level fills from the bottom to the top. A notch marks the highest reading in the selected window. The Inline row shows ↓ download and ↑ upload with one shared unit. |
 | Ridgelines | Each resource has its own colored trace. The latest reading sits at the right edge. |
 | Split flap | Individual digits flip as readings change, with a small history line below each number. |
 | Tuning scale | CPU and GPU point to the same scale from opposite sides. Smaller marks show earlier highs. |

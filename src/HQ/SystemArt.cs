@@ -16,7 +16,7 @@ internal sealed partial class SystemFace
     {
         float top = _compact ? 10 : 8, left = _compact ? 6 : Margin;
         float bottom = _compact ? _h - 10 : _h - Footer - 9;
-        float group = _compact && _network ? _w * _compute.Length / (_compute.Length + 3) : _w;
+        float group = _compact && _network ? _w - Min(_w / 2, 392) : _w;
         float h = bottom - top;
         for (int j = 0; j < _compute.Length; j++)
         {
@@ -80,18 +80,11 @@ internal sealed partial class SystemFace
             }
         }
         if (!_network) return;
-        if (_compact)
-        {
-            float cell = (_w - group) / 2;
-            for (int j = 0; j < 2; j++)
-            {
-                float x = group + j * cell + (cell - 190) / 2;
-                Arrow(ds, 3 + j, x + 13, _h / 2, 27);
-                Text(ds, Labels[3 + j], x + 48, _h / 2 - 17, 156, 19, _muted);
-                Text(ds, Reading(3 + j), x + 48, _h / 2 + 15, 159, 26, _ink);
-            }
-        }
-        else Rates(ds, Margin, _h - Footer, _w - 2 * Margin, Footer - 4);
+        if (_compute.Length == 0)
+            MirroredTraffic(ds, Margin, group - 2 * Margin, top + h / 2, Min(82, h / 2 - 8));
+        InlineRates(ds, _compact
+            ? new Rect(group, 0, _w - group, _h)
+            : new Rect(Margin, bottom, _w - 2 * Margin, _h - bottom));
     }
 
     void TuningScale(CanvasDrawingSession ds)
