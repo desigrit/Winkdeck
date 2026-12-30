@@ -216,7 +216,6 @@ internal sealed partial class MainWindow
 
     void AzureSettings()
     {
-        Hint("Azure spending", true);
         if (_connectingAzure)
         {
             Hint("Finish signing in with Microsoft in your browser.");
@@ -258,12 +257,7 @@ internal sealed partial class MainWindow
         }, size: 20), 404, 0, 184, 56);
         if (enabled && AzurePaused && _subscriptions.Length == 0 && _lockedDirectories.Length == 0) return;
         Hint("Subscription", true);
-        if (!enabled)
-            Row().At(Btn("Show Azure card", () =>
-            {
-                _prefs.Tiles[Layout.Azure].Enabled = true;
-                Relayout(); Save(); Wake(_azureSignal); ShowAzure();
-            }, size: 20), 0, 0, 228, 56);
+        if (!enabled) Hint("Turn on Azure to refresh subscriptions and costs.");
         else if (_subscriptions.Length == 0 && _azureError == null && !AzurePaused)
             Hint(!_searchedAzure ? "Checking your Azure directories…" :
                 _lockedDirectories.Length > 0 ? "Sign in to the directory that holds your subscription." :

@@ -58,7 +58,7 @@ internal sealed partial class MainWindow : Window
     bool _closed;
     bool Listening => _speech.Buffer.Live && _draft == null;
     Tile[] Tiles => _draft ?? _prefs.Tiles;
-    bool Motion => _prefs.Animations && !_closed;
+    bool Motion => Ui.Animations && !_closed;
     CancellationToken Lifetime => _life.Token;
 
     public MainWindow()
@@ -75,7 +75,6 @@ internal sealed partial class MainWindow : Window
         _stage.At(_shadeLayer, 0, 0, 1920, 720);
         Canvas.SetZIndex(_shadeLayer, 1000);
         _shadeLayer.Opacity = 1 - _prefs.Brightness / 100d;
-        Ui.Animations = _prefs.Animations;
         Ui.Activated = Feedback;
         for (int i = 0; i < Layout.Count; i++)
         {
@@ -112,7 +111,7 @@ internal sealed partial class MainWindow : Window
         _tray = new TrayIcon(this, () =>
         {
             if (_draft != null) { Notice("Save or cancel the layout before opening Settings."); return; }
-            if (_settings == null) Settings(0);
+            if (_settings == null) Settings(_lastTile);
         });
         Closed += (_, _) =>
         {
@@ -175,11 +174,15 @@ internal sealed partial class MainWindow : Window
         return result;
     }
 
+    DisplayArea? PreferredDisplay(DisplayArea[] displays) =>
+        displays.FirstOrDefault(d => d.DisplayId.Value.ToString() == _prefs.Display)
+        ?? displays.FirstOrDefault(d => d.OuterBounds.Width == 1920 && d.OuterBounds.Height == 720);
+
     void TargetDisplay()
     {
-        var displays = Displays();
-        var screen = displays.FirstOrDefault(d => d.DisplayId.Value.ToString() == _prefs.Display)
-            ?? displays.FirstOrDefault(d => d.OuterBounds.Width == 1920 && d.OuterBounds.Height == 720);
+        var screen = PreferredDisplay(Displays());
+        // Do not take over the primary screen when the companion isn't attached.
+        if (screen == null && _prefs.Display.Length == 0) _prefs.FullScreen = false;
         bool full = screen != null && _prefs.FullScreen;
         SetScreen(screen ?? DisplayArea.Primary, full);
     }
@@ -196,8 +199,7 @@ internal sealed partial class MainWindow : Window
     {
         bool full = AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen;
         var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
-        _prefs.Display = display.DisplayId.Value.ToString(); _prefs.FullScreen = full;
-        SetScreen(display, full); Save();
+        SetScreen(display, full);
     }
     void OnKey(object sender, KeyRoutedEventArgs e)
     {
@@ -309,7 +311,7 @@ internal sealed partial class MainWindow : Window
                 _layoutAction = c.At(ActionIcon("Edit layout", "\uE70F", BeginEdit, 25, Card, Ink), 1638, y, 66, 66);
         }
         if (_layoutAction != null) _layoutAction.CornerRadius = new(33);
-        var settings = Btn("Settings", () => { if (_draft != null) FinishEdit(false); Settings(0); }, "\uE713", 26, Card);
+        var settings = Btn("Settings", () => { if (_draft != null) FinishEdit(false); Settings(_lastTile); }, "\uE713", 26, Card);
         settings.CornerRadius = new(33);
         c.At(settings, 1720, y, 182, 66);
     }
@@ -342,11 +344,12 @@ internal sealed partial class MainWindow : Window
             frame.Background = Brush(i == 0 ? CaptionFace : i == 5 && _compact ? Bg : Card);
             _panels[i].Width = b.Width; _panels[i].Height = b.Height;
             _panels[i].Clip = new RectangleGeometry { Rect = new(0, 0, b.Width, b.Height) };
-            if (animate && Motion) Move(frame, old.GetValueOrDefault(i), b);
+            if (animate && Motion && _settings == null) Move(frame, old.GetValueOrDefault(i), b);
             else { frame.RenderTransform = null; frame.Place(b.X, b.Y, b.Width, b.Height); }
         }
         CaptionsTile(); LightsTile(); MediaTile(); PowerTile(); WeatherTile(); MetersTile(); GitHubTile(); AzureTile();
         if (_draft != null) PositionGrips();
+        if (_settings != null) PositionPreview();
     }
     Button? _empty;
 }

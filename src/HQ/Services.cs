@@ -161,7 +161,7 @@ internal sealed partial class MainWindow
             bool redraw = _hueOffline || !_home.Lights.SequenceEqual(next.Lights) || !_home.Scenes.SequenceEqual(next.Scenes);
             _home = next; _hueOffline = false;
             if (redraw) LightsTile();
-            if (listChange && _settings != null && _page == 1) Settings(1);
+            if (listChange && _settings != null && _page == HomePage) Settings(HomePage);
         }
         catch
         {

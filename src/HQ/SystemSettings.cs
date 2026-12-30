@@ -4,37 +4,6 @@ internal sealed partial class MainWindow
 {
     void SystemSettings()
     {
-        var tile = _prefs.Tiles[5];
-        var show = Row(60).At(Btn("Show System", () => { }, bg: Clear), 0, 0, 704, 60);
-        var face = new Canvas { Width = 704, Height = 60, IsHitTestVisible = false };
-        show.Content = face;
-        face.Label("Show System", 4, 0, 190, 60, 24, Ink, true);
-        face.Label("Moves to the top bar during live captions", 196, 0, 415, 60, 19, Muted);
-        var track = face.At(Round(Pad, 17), 636, 13, 60, 34);
-        var thumb = face.At(new Ellipse(), 640, 17, 26, 26);
-        PaintSwitch(false);
-
-        void PaintSwitch(bool animate)
-        {
-            bool on = tile.Enabled;
-            show.Named(on ? "Show System, on" : "Show System, off");
-            AutomationProperties.SetItemStatus(show, on ? "On" : "Off");
-            track.Background = Brush(on ? Teal : Muted);
-            thumb.Fill = Brush(on && Dark ? Black : White);
-            double target = on ? 26 : 0;
-            double start = (thumb.RenderTransform as TranslateTransform)?.X ?? target;
-            var slide = new TranslateTransform { X = target };
-            thumb.RenderTransform = slide;
-            if (animate && Motion) Animate(slide, "X", start, target, 185);
-        }
-        show.Click += (_, _) =>
-        {
-            tile.Enabled = !tile.Enabled;
-            PaintSwitch(true);
-            Save();
-            Relayout();
-        };
-
         TextBlock Section(string name, string detail)
         {
             var row = Row(40);
@@ -62,13 +31,8 @@ internal sealed partial class MainWindow
             }
         }
 
-        Section("Style", "Top bar preview");
+        Section("Style", "");
         var styles = Row(62);
-        var preview = Row(80);
-        preview.At(Round(Bg, 20), 0, 0, 704, 80);
-        var host = new Canvas { Width = 1408 - Layout.StripControls, Height = 96 };
-        var bar = preview.At(new Viewbox { Child = host, IsHitTestVisible = false }, 10, 10, 684, 60);
-        bar.Named("System top bar preview");
 
         Section("Meters", "Choose at least one");
         var meters = Row(56);
@@ -103,7 +67,8 @@ internal sealed partial class MainWindow
             Save();
             MetersTile();
             Refresh();
-            if (Motion) Arrive(bar, 6);
+            PositionPreview();
+            if (Motion && _preview != null) Arrive(_preview, 6);
         }
         void Refresh()
         {
@@ -117,9 +82,6 @@ internal sealed partial class MainWindow
                 if (button.Content is StackPanel stack && stack.Children[0] is FontIcon check)
                     check.Show(active);
             }
-            DisposeSystemPreviews();
-            host.Children.Clear();
-            SystemPreview(host, _prefs.MeterStyle, true);
         }
     }
 }

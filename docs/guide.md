@@ -8,8 +8,8 @@ Upgrading from HQ? Exit HQ from its tray menu first. Unzip Winkdeck into a new f
 
 1. Download the [latest Windows x64 release](https://github.com/desigrit/Winkdeck/releases/latest).
 2. Extract the **entire ZIP** to a short path such as `C:\Winkdeck`. Keep `Winkdeck.exe`, its libraries and the `backend` folder together.
-3. Run **Winkdeck.exe**. Winkdeck looks for the 1920 × 720 screen. Choose another screen under **Settings > Display**. F11 switches between full screen and a window. Escape closes the current panel.
-4. In **Settings > Tiles**, turn on the cards you need. When captions are off, tap the pencil beside Settings. Drag a card between its neighbors or into another row. Cards move aside to show where it will land. You can also use the arrow keys on a focused card, or tap two cards to swap them.
+3. Run **Winkdeck.exe**. Winkdeck looks for the 1920 × 720 screen. Choose your display and **Start in full screen mode** under **Settings > App preferences**. F11 toggles between full screen and a window for this session. Escape closes the current panel.
+4. Open **Settings > Tiles**, select a card on the left and use its switch to show or hide it. The middle panel holds its size and settings, with a live preview on the right. When captions are off, tap the pencil beside Settings. Drag a card between its neighbors or into another row. Cards move aside to show where it will land. You can also use the arrow keys on a focused card, or tap two cards to swap them.
 5. Drag the side handles to change width or the vertical handles to change height. Tap **Save** to keep your changes. Press Escape or tap the empty space outside a card to cancel. The dashboard adjusts as cards appear and disappear. Home uses spare room for pinned favorites when it can fit another column.
 6. In **Settings > Tiles**, resized cards show **Manual** and their dimensions. Choose S, M or L to clear that card's manual size. **Undo** restores it until you close Settings. Your order survives size changes, listening and hiding cards.
 
@@ -23,9 +23,9 @@ The portable build targets Windows 10 version 2004 or newer and Windows 11. It i
 
 Tap the sun in the top bar and slide to adjust Winkdeck from 10% to 100% brightness. Tap the sun again, tap outside the slider or press Escape to close it. Winkdeck remembers its own level. Your monitor and room lights stay unchanged.
 
-**Settings > Display > Animations** controls the Lottie icons, tap feedback and transitions independently of Windows. The clock uses a 12-hour format with the date centered below it.
+Winkdeck includes animated icons, touch feedback and transitions. The clock uses a 12-hour format with the date centered below it.
 
-In **Settings > Display**, choose **Light** or **Dark** to give Winkdeck its own theme. Choose **System** to follow the Windows app theme. The dashboard and Settings update immediately, and Winkdeck remembers your choice the next time you open it. System is the default.
+In **Settings > App preferences**, choose **Light** or **Dark** to give Winkdeck its own theme. Choose **System** to follow the Windows app theme. The dashboard and Settings update immediately, and Winkdeck remembers your choice the next time you open it. System is the default.
 
 Dark mode uses a pure black background (#000000) around the charcoal cards.
 
@@ -42,11 +42,11 @@ Tap the speaker or headphones at the top to choose the Windows playback device. 
 
 ### Live Captions
 
-Open **Settings > Captions** to choose a speech model. The picker shows estimated delay, download size and Sunno’s recommendation for this PC. Winkdeck remembers the choice and asks before downloading a new model. A change during listening takes effect the next time you tap **Listen**.
+Open **Settings > Tiles > Live captions** to choose a speech model. The picker shows estimated delay, download size and Sunno’s recommendation for this PC. Winkdeck remembers the choice and asks before downloading a new model. A change during listening takes effect the next time you tap **Listen**.
 
 Whisper Base is the lightweight default. Try **Whisper Small** for a step up in accuracy, **Distil Large v3** for English, or **Whisper Large v3** for multilingual speech and varied accents. Larger models use more memory and can take longer to keep up. **Zipformer** streams English captions.
 
-Winkdeck runs Sunno’s caption engine in a background process. On supported NVIDIA PCs it can reuse the GPU libraries downloaded by Sunno after verifying them against the bundled version. **Settings > Captions** shows the expected device and delay for each model. While listening, **In use** identifies the active model and its actual device, including any fallback to CPU.
+Winkdeck runs Sunno’s caption engine in a background process. On supported NVIDIA PCs it can reuse the GPU libraries downloaded by Sunno after verifying them against the bundled version. **Settings > Tiles > Live captions** shows the expected device and delay for each model. While listening, **In use** identifies the active model and its actual device, including any fallback to CPU.
 
 Microphone uses your Windows input, PC audio follows playback and Both uses the two default devices. Choose a source before or during listening. Winkdeck remembers the choice.
 
@@ -60,28 +60,28 @@ Winkdeck runs on the companion display with an icon in the Windows notification 
 
 ### Home
 
-Open **Settings > Lights**, enter the Bridge’s local IPv4 address, press its physical link button and tap **Pair**. Pin the lights, rooms and zones you want. Only devices your Hue Bridge exposes appear. Google Home can keep using the same Bridge.
+Open **Settings > Tiles > Home**, enter the Bridge’s local IPv4 address, press its physical link button and tap **Pair**. Pin the lights, rooms and zones you want. Only devices your Hue Bridge exposes appear. Google Home can keep using the same Bridge.
 
 Tap the light name, switch or background to turn a favorite on or off. Swipe anywhere across a dimmable favorite for brightness. Tap the palette beside the percentage or the current scene name for colors and scenes. The app pins the local HTTPS certificate at pairing. Pair again after a Bridge certificate change.
 
 ### Shelly power
 
-In **Settings > Devices**, enter the local address for one metering plug. Add credentials if required, then tap **Test and save**. Winkdeck reads generation 1 meter 0 or newer switch 0 over the LAN. The graph fills as the app collects readings and keeps a rolling hour in memory. Drag to inspect a reading. Release to return to live watts. Missing readings leave gaps.
+In **Settings > Tiles > Shelly plug**, enter the local address for one metering plug. Add credentials if required, then tap **Test and save**. Winkdeck reads generation 1 meter 0 or newer switch 0 over the LAN. The graph fills as the app collects readings and keeps a rolling hour in memory. Drag to inspect a reading. Release to return to live watts. Missing readings leave gaps.
 
-The edge starts glowing above 400 W. It stays gold through 500 W, blends into orange at 700 W and reaches red at 900 W. The tip of the graph follows the same colors. The yellow **Live** dot stays steady. Turn off **Settings > Display > Animations** to keep the colors still.
+The edge starts glowing above 400 W. It stays gold through 500 W, blends into orange at 700 W and reaches red at 900 W. The tip of the graph follows the same colors. The yellow **Live** dot stays steady.
 
 ### Now playing
 
 Start media in Spotify, a browser, Media Player or another player that publishes a Windows media session. Windows picks between simultaneous players. Artwork, seeking, skipping and play controls follow the capabilities the player reports.
 
-- For VLC without a Windows session, enable VLC’s Web interface with a password on localhost. Match the port and password in **Settings > Devices**. Winkdeck contacts only `127.0.0.1` for this fallback. Keep the interface restricted to your PC.
+- For VLC without a Windows session, enable VLC’s Web interface with a password on localhost. Match the port and password in **Settings > Tiles > Now playing**. Winkdeck contacts only `127.0.0.1` for this fallback. Keep the interface restricted to your PC.
 - The modern Windows Media Player uses Windows media sessions. Legacy `wmplayer.exe` needs an SMTC provider such as [WmpSmtcBridge](https://github.com/jayfunc/WmpSmtcBridge).
 
 ### Weather and System
 
-In **Settings > Weather**, search for a city or postal code and select the correct location and units. Tap anywhere in the lower forecast row to toggle the next four hours and the next four days. Weather and location data come from [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Winkdeck rounds temperatures and groups forecasts into four slots.
+In **Settings > Tiles > Weather**, search for a city or postal code and select the correct location and units. Tap anywhere in the lower forecast row to toggle the next four hours and the next four days. Weather and location data come from [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Winkdeck rounds temperatures and groups forecasts into four slots.
 
-In **Settings > System**, choose the meters you want to see and preview how they fit above live captions. One style applies to the card and the top bar.
+In **Settings > Tiles > System**, choose the meters you want to see and preview how they fit above live captions. One style applies to the card and the top bar.
 
 ![Winkdeck settings with Tide selected and a live preview of the System card](media/system-settings.png)
 
@@ -108,15 +108,15 @@ Choose **Peak** to see the original readings and app activity at the highest loa
 
 ### GitHub
 
-Sign in to [GitHub CLI](https://cli.github.com/) with `gh auth login` on this PC. The card checks GitHub Actions every 30 seconds for your six most recently pushed repositories, or every 15 seconds while a run is active. Tap a run to see it on GitHub. To follow one repository, enter `owner/repository` under **Settings > Devices > GitHub** and tap **Save**. Clear the field to return to the automatic list.
+Sign in to [GitHub CLI](https://cli.github.com/) with `gh auth login` on this PC. The card checks GitHub Actions every 30 seconds for your six most recently pushed repositories, or every 15 seconds while a run is active. Tap a run to see it on GitHub. To follow one repository, enter `owner/repository` under **Settings > Tiles > GitHub** and tap **Save**. Clear the field to return to the automatic list.
 
-When a build starts, golden lights travel along the branches and around the edge of the card. Once the last running build finishes, the border briefly glows mint for success or coral for failure. Queued runs stay still. Turn off **Settings > Display > Animations** to keep the status labels without motion.
+When a build starts, golden lights travel along the branches and around the edge of the card. Once the last running build finishes, the border briefly glows mint for success or coral for failure. Queued runs stay still.
 
 The line in the GitHub header shows your estimated remaining monthly compute. It starts full and green. As you use the allowance, the ring moves left through gold to red-orange. Winkdeck checks your personal Free or Pro account every 15 minutes, even when you pin one repository.
 
 To enable the line, run `gh auth refresh -h github.com -s user` and review GitHub’s authorization prompt. This CLI scope also grants profile access. Winkdeck reads the plan, repository visibility and usage reports. Without billing access the build list and calendar still work.
 
-GitHub groups several discounts together. Winkdeck estimates compute from private runner charges and eligible sandbox usage. If the estimate differs from [GitHub Billing](https://github.com/settings/billing), open **Settings > Devices > Compute allowance**. Enter the dollar amount used under **Actions > Included usage > Compute** and tap **Match billing**. Winkdeck counts subsequent changes from there. The adjustment expires at the start of the next UTC month. **Use API** clears it sooner.
+GitHub groups several discounts together. Winkdeck estimates compute from private runner charges and eligible sandbox usage. If the estimate differs from [GitHub Billing](https://github.com/settings/billing), open **Settings > Tiles > GitHub > Compute allowance**. Enter the dollar amount used under **Actions > Included usage > Compute** and tap **Match billing**. Winkdeck counts subsequent changes from there. The adjustment expires at the start of the next UTC month. **Use API** clears it sooner.
 
 <p align="center">
   <a href="media/build-passed.png"><img src="media/build-passed.png" width="49%" alt="A passed build with a mint check and glow"></a>
@@ -127,7 +127,7 @@ The calendar and contribution total cover the current week and the previous 11 w
 
 ### Azure
 
-Tap **Connect Azure** or open **Settings > Azure** and choose **Sign in with Microsoft**. Pick the subscription to display if you have more than one. Winkdeck remembers your selection and only opens Microsoft sign-in when you ask.
+Tap **Connect Azure** or open **Settings > Tiles > Azure** and choose **Sign in with Microsoft**. Pick the subscription to display if you have more than one. Winkdeck remembers your selection and only opens Microsoft sign-in when you ask.
 
 Winkdeck checks the directories linked to the account. For Visual Studio credits, sign in with the account you used to activate the benefit. If a directory needs additional verification, tap its sign-in button. To open a specific directory, enter its **Directory (tenant) ID** from Microsoft Entra ID and tap **Use directory**.
 
@@ -135,7 +135,7 @@ For [Visual Studio offers](https://learn.microsoft.com/en-us/azure/cost-manageme
 
 The large amount shows this month’s estimated cost in the subscription’s billing currency. Each day stacks costs by the Azure **Project** tag. Untagged charges use their resource group, or **Unassigned** if neither is available. Hover for the total, or tap a day to see each project’s name, color and cost. Use the arrows to move between days. Credits extend below the baseline.
 
-Winkdeck checks costs every four hours and when a new UTC calendar month starts. Open **Settings > Azure** to see when the data was updated or to refresh it manually. A small indicator appears in the header during a refresh. If Azure asks Winkdeck to wait, the card keeps the last chart and marks it **Saved**. Settings shows when Winkdeck will retry. The wait applies to manual refreshes too.
+Winkdeck checks costs every four hours and when a new UTC calendar month starts. Open **Settings > Tiles > Azure** to see when the data was updated or to refresh it manually. A small indicator appears in the header during a refresh. If Azure asks Winkdeck to wait, the card keeps the last chart and marks it **Saved**. Settings shows when Winkdeck will retry. The wait applies to manual refreshes too.
 
 Windows protects the saved chart and retry time for your user account. Both survive a restart. Switching accounts or subscriptions, or disconnecting Azure, clears the saved data. Hiding the card pauses requests.
 
