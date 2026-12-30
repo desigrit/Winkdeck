@@ -21,7 +21,7 @@ internal sealed partial class MainWindow
     bool _connectingAzure, _manualAzure;
     bool AzurePaused => _azure.RetryAt > DateTimeOffset.UtcNow;
     string? AzureRetry => _azure.RetryAt?.ToLocalTime() is { } at
-        ? at.Date == DateTime.Today ? $"Retry at {at:h:mm:ss tt}" : $"Retry {at:MMM d, h:mm tt}" : null;
+        ? at.Date == DateTime.Today ? $"Next retry at {at:h:mm:ss tt}" : $"Next retry {at:MMM d, h:mm tt}" : null;
 
     void SaveAzure(AzureRefresh state)
     {
@@ -236,7 +236,7 @@ internal sealed partial class MainWindow
             Hint($"Updated {updated.ToLocalTime():g}   ·   Refreshes every 4 hours");
         else Hint("Refreshes every 4 hours");
         bool enabled = _prefs.Tiles[Layout.Azure].Enabled;
-        if (enabled && AzurePaused) Hint($"Azure requested a pause. {AzureRetry}.");
+        if (enabled && AzurePaused) Hint($"Azure is limiting requests. {AzureRetry}.");
         if (enabled && !_manualAzure && !_searchedAzure && !AzurePaused && _azureError == null && _azureRequest == null)
             Wake(_azureSignal);
         var line = Row();
@@ -256,6 +256,7 @@ internal sealed partial class MainWindow
             _prefs.AzureAccount = ""; _azureUser = null; SetDirectories(null);
             ChooseAzure(null);
         }, size: 20), 404, 0, 184, 56);
+        if (enabled && AzurePaused && _subscriptions.Length == 0 && _lockedDirectories.Length == 0) return;
         Hint("Subscription", true);
         if (!enabled)
             Row().At(Btn("Show Azure card", () =>
@@ -273,6 +274,8 @@ internal sealed partial class MainWindow
             bool selected = _prefs.AzureSubscription == sub.Id;
             var button = Row().At(Btn(sub.Label, () => ChooseAzure(sub), selected ? "\uE73E" : null, 21,
                 selected ? Ink : Pad, selected ? Bg : Ink), 0, 0, 702, 58);
+            // Keep the selection legible when WinUI applies its disabled style.
+            if (selected) button.Resources["ButtonBackgroundDisabled"] = Brush(Ink);
             button.IsEnabled = !AzurePaused && !selected;
             AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
             ToolTipService.SetToolTip(button, $"{sub.Directory?.Name} · {sub.Id}");
