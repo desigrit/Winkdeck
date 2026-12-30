@@ -41,14 +41,15 @@ internal sealed partial class MainWindow
             await Task.Delay(150);
             CheckFocus();
             samples++;
-            if (!Listening || _scroll == null || _speechText == null) throw new Exception("Speech process stopped");
-            string text = _speechText.Text;
+            if (!Listening || _transcript == null) throw new Exception("Speech process stopped");
+            var viewer = _transcript.Host.Viewer;
+            string text = _transcript.Current.Text;
             if (last != text)
             {
                 last = text;
                 File.AppendAllText("transcript.txt", $"{timer.Elapsed.TotalSeconds:F1}s  {text}{Environment.NewLine}");
             }
-            if (_speech.Buffer.Status != "Listening" || _speech.Buffer.Lines.Length == 0) continue;
+            if (_speech.Buffer.Status != "Listening" || _speech.Buffer.Lines.Count == 0) continue;
             if (text != _speech.Buffer.Lines[^1]) throw new Exception("The live text fell behind recognition");
             words.Add(text);
             if (!first && text.Contains("weather", StringComparison.OrdinalIgnoreCase))
@@ -56,24 +57,97 @@ internal sealed partial class MainWindow
                 first = true;
                 await capture("first-phrase", 0);
             }
-            double top = _scroll.VerticalOffset;
+            double top = viewer.VerticalOffset;
             maxOffset = Math.Max(top, maxOffset);
-            bool atEnd = _scroll.ScrollableHeight > 20 && Math.Abs(top - _scroll.ScrollableHeight) < 2;
+            bool atEnd = viewer.ScrollableHeight > 20 && Math.Abs(top - viewer.ScrollableHeight) < 2;
             if (atEnd && !overflow) { overflow = true; await capture("first-scroll", 0); }
             if (!atEnd || !first || words.Count < 4 || !text.Contains("umbrella", StringComparison.OrdinalIgnoreCase)) continue;
             await capture("last-phrase", 250);
             CheckFocus();
-            if (Math.Abs(_scroll.VerticalOffset - _scroll.ScrollableHeight) >= 2) continue;
-            var final = _speechText;
-            var history = _prior!;
+            if (Math.Abs(viewer.VerticalOffset - viewer.ScrollableHeight) >= 2) continue;
+            var reader = _transcript;
             await press(_panels[0], "Stop");
-            if (Listening || _speech.Buffer.Lines.Length != 0 || final.Text != "" || history.Text != "")
+            if (Listening || _speech.Buffer.Lines.Count != 0 || reader.Current.Text != "" || reader.History.Children.Count != 0)
                 throw new Exception("Stop did not clear background captions");
             File.WriteAllText("background.ok", $"Whisper Small heard weather through umbrella. {words.Count} text changes, " +
                 $"{samples} foreground checks, max scroll {maxOffset:F1} px, newest words visible and stop cleared text.");
             return;
         }
         throw new Exception($"Background recognition timed out. Status {_speech.Buffer.Status}, {words.Count} updates, scroll {maxOffset}.");
+    }
+
+    async Task ReviewCaptions(Func<Button, Task> invoke, Func<string, int, Task<byte[]>> capture)
+    {
+        var buffer = _speech.Buffer;
+        var reader = _transcript!;
+        var viewer = reader.Host.Viewer;
+        bool AtEnd() => reader.Scroll.IsFollowing && !reader.Scroll.IsJumping &&
+            viewer.ScrollableHeight > 500 && Math.Abs(viewer.ScrollableHeight - viewer.VerticalOffset) < 2;
+        async Task Until(Func<bool> condition, string step)
+        {
+            for (int i = 0; i < 80 && !condition(); i++) await Task.Delay(50);
+            if (!condition()) throw new Exception($"{step}: {viewer.VerticalOffset}/{viewer.ScrollableHeight}, following {reader.Scroll.IsFollowing}");
+        }
+        void Say(int id, string words, string kind = "final")
+        {
+            if (!buffer.Apply(buffer.Session, kind, id, words)) throw new Exception($"Rejected caption {id}");
+            SpeechChanged();
+        }
+        void CheckText()
+        {
+            var rendered = reader.History.Children.Cast<TextBlock>().SelectMany(b => b.Text.Split('\n')).Append(reader.Current.Text);
+            if (!rendered.SequenceEqual(buffer.Lines)) throw new Exception("Caption history does not match speech");
+        }
+        Say(3, "By the clock in the main hall.");
+        Say(4, "I’ll grab us coffee on the way.");
+        Say(5, "Great. I’ll be near the ticket office.");
+        for (int i = 6; i <= 96; i++) Say(i, $"Stop number {i} on the route.");
+        await Until(AtEnd, "Initial follow");
+        CheckText();
+        var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(reader.Host);
+        var navigation = (Microsoft.UI.Xaml.Automation.Provider.IScrollProvider)peer.GetPattern(
+            Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Scroll);
+        // Issue a real navigation request before a queued caption update can snap back.
+        Say(97, "The train", "partial");
+        navigation.SetScrollPercent(-1, 0);
+        await Until(() => viewer.VerticalOffset < 2 && reader.Skip.Visibility == Visibility.Visible, "Review first caption");
+        Say(97, "The train is almost at the platform. We’ll be there soon.", "partial");
+        Say(98, "Can you see the clock?");
+        Say(97, "The train is almost at the platform.");
+        Say(99, "Interim", "partial");
+        Say(99, "", "discard");
+        CheckText();
+        await capture("caption-history", 370);
+        if (viewer.VerticalOffset >= 2 || reader.Scroll.IsFollowing ||
+            !((TextBlock)reader.History.Children[0]).Text.StartsWith("The train gets in at six fifteen."))
+            throw new Exception("Reading earlier captions was interrupted");
+        navigation.SetScrollPercent(-1, 40);
+        await Until(() => Math.Abs(viewer.VerticalOffset / viewer.ScrollableHeight - .4) < .01, "Read midway");
+        await Task.Delay(200);
+        double saved = viewer.VerticalOffset;
+        int next = buffer.Start();
+        buffer.Apply(next, "status", 0, "Listening");
+        CaptionsTile();
+        Say(0, "I’m here by the clock.");
+        await Task.Delay(200);
+        CheckText();
+        if (reader != _transcript || Math.Abs(viewer.VerticalOffset - saved) >= 2 || reader.Scroll.IsFollowing)
+            throw new Exception("A source switch lost the reader’s position");
+        await invoke(reader.Skip);
+        Say(1, "I can see you now.");
+        await Until(AtEnd, "Skip to current during an update");
+        if (reader.Skip.Visibility != Visibility.Collapsed) throw new Exception("Skip still visible");
+        navigation.SetScrollPercent(-1, 50);
+        await Until(() => viewer.VerticalOffset < viewer.ScrollableHeight * .55 && !reader.Scroll.IsFollowing, "Pause again");
+        navigation.SetScrollPercent(-1, 100 * (1 - 36 / viewer.ScrollableHeight));
+        await Until(AtEnd, "Resume near bottom");
+        Say(2, "We made it!", "partial");
+        await Task.Delay(180);
+        await Until(AtEnd, "Follow next words");
+        CheckText();
+        await capture("caption-current", 80);
+        navigation.SetScrollPercent(-1, 0);
+        await Until(() => viewer.VerticalOffset < 2 && !reader.Scroll.IsFollowing, "Pause before stop");
     }
 
     // Only entered by the isolated Windows CI job with --smoke. No devices or accounts.
@@ -354,7 +428,7 @@ internal sealed partial class MainWindow
                 throw new Exception("Peripheral charge menu");
             await Press(_quickControls!, "Peripheral batteries");
             await Press(_panels[0], "Listen");
-            if (!Listening || !_compact || _speech.Buffer.Lines.Length != 2) throw new Exception("Listen");
+            if (!Listening || !_compact || _speech.Buffer.Lines.Count != 2) throw new Exception("Listen");
             await Capture("listening");
             CheckHeaders();
             var lightRows = _panels[1].Children.OfType<Border>().ToArray();
@@ -368,8 +442,12 @@ internal sealed partial class MainWindow
             if (!_home.Lights[0].On || !_stage.Children.OfType<AnimatedVisualPlayer>().Any(a => a.Source is MotionArt.SwitchGlow))
                 throw new Exception("Lamp animation and toggle");
             await Capture("lamp-motion", 0);
+            await ReviewCaptions(InvokeButton, Capture);
+            var reader = _transcript!;
             await Press(_panels[0], "Stop");
-            if (_speech.Buffer.Lines.Length > 0 || _compact) throw new Exception("Stop");
+            if (_speech.Buffer.Lines.Count > 0 || _compact || _transcript != null || reader.History.Children.Count != 0 ||
+                reader.Current.Text.Length != 0 || reader.Scroll.IsJumping || reader.Panel.Parent != null)
+                throw new Exception("Stop did not clear the full transcript");
             Tiles[6].Enabled = false; Relayout(false);
             await Press(_bar, "Edit layout");
             var balanced = _boxes;
@@ -847,7 +925,7 @@ internal sealed partial class MainWindow
             if (_boxes[5] != fullStrip) throw new Exception("Meter strip did not expand");
             _speech.Buffer.Apply(_speech.Buffer.Session, "status", 0, "Audio unavailable. Check the source.");
             SpeechChanged();
-            if (_captionStatus?.Text == "Listening" || _speechText?.Text != "Perfect. Where should I meet you?")
+            if (_captionStatus?.Text == "Listening" || _transcript?.Current.Text != "Perfect. Where should I meet you?")
                 throw new Exception("Audio failure obscures the latest words");
             CardNotice(1, "Check the Hue Bridge and retry.");
             LightsTile();
@@ -860,7 +938,7 @@ internal sealed partial class MainWindow
             _speech.Buffer.Apply(_speech.Buffer.Session, "status", 0, "Listening"); SpeechChanged();
             await Press(_bar, "Settings"); await Capture("live-settings");
             await Press((Canvas)_shade!, "Stop captions");
-            if (Listening || _speech.Buffer.Lines.Length > 0 || _boxes[4] != balanced[0]) throw new Exception("Stop from preview");
+            if (Listening || _speech.Buffer.Lines.Count > 0 || _boxes[4] != balanced[0]) throw new Exception("Stop from preview");
             HideSettings();
             _prefs.Pins.RemoveRange(1, _prefs.Pins.Count - 1); LightsTile();
             var lamp = _panels[1].Children.OfType<Border>().Single();

@@ -10,37 +10,55 @@ public sealed class CaptionBuffer
     public DateTimeOffset? Expiry { get; private set; }
     public string Status { get; private set; } = "";
     public string? Device { get; private set; }
-    readonly SortedDictionary<int, string> _lines = [];
+    readonly List<string> _lines = [];
+    readonly List<int> _keys = [];
     readonly HashSet<int> _final = [];
-    public string[] Lines => _lines.Values.Where(line => line.Length != 0).ToArray();
+    public IReadOnlyList<string> Lines => _lines;
+    public event Action<int>? LinesChanged;
+
     public int Start()
     {
-        // A source change restarts the engine's line IDs while the same conversation continues.
-        var recent = Live ? Lines.TakeLast(4).ToArray() : [];
-        _lines.Clear(); _final.Clear();
-        for (int i = 0; i < recent.Length; i++) _lines[i - recent.Length] = recent[i];
+        // Sunno restarts its IDs on an input switch. Freeze the old text and
+        // index only the new source's suffix of the same transcript.
+        _keys.Clear(); _final.Clear();
         Live = true; Expiry = null; Device = null; Status = "Preparing captions";
         return ++Session;
     }
     public void Stop(DateTimeOffset now)
     {
         if (!Live) return;
-        Live = false; Session++; _lines.Clear(); _final.Clear(); Status = ""; Device = null; Expiry = now.AddMinutes(5);
+        Live = false; Session++; _lines.Clear(); _keys.Clear(); _final.Clear();
+        Status = ""; Device = null; Expiry = now.AddMinutes(5);
+        LinesChanged?.Invoke(0);
     }
     public bool Apply(int session, string kind, int id, string text)
     {
         if (!Live || session != Session) return false;
         if (kind == "status") { Status = text; return true; }
         if (kind == "device" && text is "cpu" or "cuda") { Device = text; return true; }
-        if (_final.Contains(id)) return false;
-        if (kind == "discard") _lines.Remove(id);
-        else if (kind is "partial" or "final")
+        if (kind is not ("partial" or "final" or "discard") || _final.Contains(id)) return false;
+        if (kind == "final") _final.Add(id);
+        string value = kind == "discard" ? "" : text.Trim();
+        int found = _keys.BinarySearch(id);
+        int key = found < 0 ? ~found : found;
+        int row = _lines.Count - _keys.Count + key;
+        if (value.Length == 0)
         {
-            _lines[id] = text.Trim();
-            if (kind == "final") _final.Add(id);
+            if (found < 0) return true;
+            _keys.RemoveAt(key);
+            _lines.RemoveAt(row);
         }
-        else return false;
-        while (_lines.Count > 12) { int key = _lines.First().Key; _lines.Remove(key); _final.Remove(key); }
+        else if (found < 0)
+        {
+            _keys.Insert(key, id);
+            _lines.Insert(row, value);
+        }
+        else
+        {
+            if (_lines[row] == value) return true;
+            _lines[row] = value;
+        }
+        LinesChanged?.Invoke(row);
         return true;
     }
 }
