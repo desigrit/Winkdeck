@@ -2,6 +2,22 @@ using HQ;
 using System.Text.Json;
 using System.Net;
 
+if (args.Contains("--garmin-read"))
+{
+    // Explicit local check only. Neither a key nor a token belongs on a command line.
+    if (Environment.GetEnvironmentVariable("CI") != null) throw new InvalidOperationException();
+    var store = new GarminKeyStore(Preferences.Folder);
+    var api = new Garmin(store.Read());
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    foreach (int offset in args.Contains("--previous") ? new[] { 0, -1 } : new[] { 0 })
+    {
+        var dates = await api.ReadMonth(today.AddMonths(offset), timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(dates));
+    }
+    return;
+}
+
 if (args.Contains("--system-sensors"))
 {
     using var sampler = new Sampler();
@@ -52,6 +68,7 @@ void Assert(bool valid, string label)
     checks++;
 }
 static JsonElement Parse(string data) => JsonSerializer.Deserialize<JsonElement>(data);
+await GarminTests.Verify(Assert);
 var random = new Random(42);
 for (int mask = 0; mask < (1 << Layout.Count); mask++)
     for (int shape = 0; shape < 50; shape++)

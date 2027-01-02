@@ -8,7 +8,7 @@ internal sealed partial class MainWindow
 {
     // Inspector pages use the tile IDs, including direct links from the dashboard.
     const int CaptionPage = 0, HomePage = 1, MediaPage = 2, WeatherPage = 4, SystemPage = 5,
-        AzurePage = Layout.Azure, AppPage = Layout.Count;
+        AzurePage = Layout.Azure, AppPage = Layout.Count, GarminPage = AppPage + 1;
     Canvas? _settings, _tileHeader, _preview;
     int _page, _searchId, _lastTile = SystemPage;
     StackPanel? _options;
@@ -77,6 +77,11 @@ internal sealed partial class MainWindow
         done.CornerRadius = new(33);
         _options = new StackPanel { Spacing = 9, Padding = new(0, 3, 0, 14) };
         if (page == AppPage) AppPreferences(panel);
+        else if (page == GarminPage)
+        {
+            TileRail(panel);
+            GarminSettings(panel);
+        }
         else
         {
             TileRail(panel);
@@ -111,11 +116,12 @@ internal sealed partial class MainWindow
         if (opening) Arrive(panel);
         else if (switched) Arrive(_options);
         // Keyboard navigation stays inside the visible settings surface.
-        var target = page == AppPage ? "App preferences" : Layout.Titles[page];
+        var target = page == AppPage ? "App preferences" : InspectorTitle(page);
         panel.Children.OfType<Button>().First(b => AutomationProperties.GetName(b) == target)
             .Focus(FocusState.Programmatic);
     }
 
+    static string InspectorTitle(int id) => id == GarminPage ? "Garmin" : Layout.Titles[id];
     static FrameworkElement TileIcon(int id, string color) => id switch
     {
         CaptionPage => Wave(false, color),
@@ -126,6 +132,7 @@ internal sealed partial class MainWindow
         SystemPage => Art(new MotionArt.SystemMeter { Color_FFFFFF = Brush(color).Color }, 28, 28),
         Layout.GitHub => CardHeader.Symbol(Mark.Branch, color),
         AzurePage => CardHeader.Symbol(Mark.Cloud, color),
+        GarminPage => Icon("\uE787", 26, color),
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -133,20 +140,21 @@ internal sealed partial class MainWindow
     {
         panel.At(Round(Dark ? "1D1F23" : Card, 30), 30, 108, 346, 582);
         int slot = 0;
-        foreach (int id in Layout.Order(_prefs.Tiles))
+        foreach (int id in Layout.Order(_prefs.Tiles).Append(GarminPage))
         {
             bool selected = _page == id;
-            var option = panel.At(Btn(Layout.Titles[id], () => { if (!selected) Settings(id); },
-                bg: selected ? Pad : Clear), 42, 120 + 70 * slot++, 322, 66);
+            bool enabled = id == GarminPage || _prefs.Tiles[id].Enabled;
+            var option = panel.At(Btn(InspectorTitle(id), () => { if (!selected) Settings(id); },
+                bg: selected ? Pad : Clear), 42, 122 + 62 * slot++, 322, 58);
             option.CornerRadius = new(19);
             string tint = Dark ? Accent : "865C00";
-            var cell = new Canvas { Width = 322, Height = 66, IsHitTestVisible = false };
-            cell.At(TileIcon(id, selected ? tint : Muted), 21, 19, 28, 28);
-            cell.Label(Layout.Titles[id], 67, 0, 212, 66, 24, _prefs.Tiles[id].Enabled || selected ? Ink : Muted, selected);
-            if (selected) cell.At(new Ellipse { Fill = Brush(tint) }, 291, 28, 10, 10);
-            else if (!_prefs.Tiles[id].Enabled) cell.At(Icon("\uED1A", 19, Muted), 283, 18, 26, 30);
+            var cell = new Canvas { Width = 322, Height = 58, IsHitTestVisible = false };
+            cell.At(TileIcon(id, selected ? tint : Muted), 21, 15, 28, 28);
+            cell.Label(InspectorTitle(id), 67, 0, 212, 58, 24, enabled || selected ? Ink : Muted, selected);
+            if (selected) cell.At(new Ellipse { Fill = Brush(tint) }, 291, 24, 10, 10);
+            else if (!enabled) cell.At(Icon("\uED1A", 19, Muted), 283, 14, 26, 30);
             option.Content = cell;
-            AutomationProperties.SetItemStatus(option, selected ? "Selected" : _prefs.Tiles[id].Enabled ? "" : "Hidden");
+            AutomationProperties.SetItemStatus(option, selected ? "Selected" : enabled ? "" : "Hidden");
         }
     }
 

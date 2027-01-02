@@ -143,6 +143,14 @@ The bottom row shows the bill for the previous month, including paid invoices. I
 
 Tap that row to change subscriptions, refresh or disconnect. Hiding the card stops polling. **Disconnect** clears the selected account, subscription and amounts from Winkdeck.
 
+## Garmin workout dates
+
+Open **Settings > Tiles > Garmin**. Create a [Personal API key in Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken), paste it into the masked field, and select **Connect Garmin**. Winkdeck verifies the key with a read of this month’s activities before saving it. Each Windows user connects their own account.
+
+Select **Previous month** to compare dates, **This month** to return, or **Refresh** to check for newly synced activities. Each recorded activity counts on its local start date. Several activities on the same date light up one day. The calendar reads activity summaries when opened or refreshed and keeps just the dates and counts in memory.
+
+Windows protects the key for your account in `Garmin.key` beside your settings. Use **Replace key** to renew it or **Disconnect** to remove it and clear the calendar. You can also [revoke a key in Garmin Connect](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
+
 ## Data and connections
 
 New installations store settings in `%LOCALAPPDATA%\Winkdeck\settings.json`. Upgrades keep using `%LOCALAPPDATA%\HQ` for settings and speech models. Device passwords and the Hue key use Windows data protection for the current account. Location queries go to Open-Meteo. The model is downloaded on demand. Audio and captions stay on the PC. The dashboard communicates with its speech process over private pipes.

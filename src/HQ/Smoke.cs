@@ -587,6 +587,33 @@ internal sealed partial class MainWindow
             await Press(_settings!, "App preferences");
             await Press(_settings!, "Tiles");
             if (_page != Layout.Azure) throw new Exception("Lost the last inspected tile");
+            await Press(_settings!, "Garmin");
+            var garminKey = _options!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<PasswordBox>()).Single();
+            var connectGarmin = Options().Single(b => AutomationProperties.GetName(b) == "Connect Garmin");
+            if (_page != GarminPage || garminKey.PasswordRevealMode != PasswordRevealMode.Hidden ||
+                connectGarmin.IsEnabled || garminKey.ActualHeight < 48 || connectGarmin.ActualHeight < 48)
+                throw new Exception("Garmin key entry or disabled state");
+            garminKey.Password = "test";
+            if (!connectGarmin.IsEnabled) throw new Exception("Garmin connect not enabled");
+            garminKey.Password = "";
+            await Capture("garmin-connect", 260);
+            var testMonth = new DateOnly(2027, 5, 1);
+            _workouts = new(testMonth, [new(testMonth, 2), new(testMonth.AddDays(30), 1)]);
+            _garminUpdated = DateTimeOffset.Now;
+            ShowGarmin();
+            await Capture("garmin-dates", 320);
+            var dates = _settings!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<Grid>())
+                .SelectMany(g => g.Children.OfType<TextBlock>()).ToArray();
+            if (!dates.Any(t => t.Text == "2 workout days   ·   3 activities" && !t.IsTextTrimmed) ||
+                !dates.Any(t => t.Text == "31" && AutomationProperties.GetName(t).EndsWith(", workout")) ||
+                !_boxes.SequenceEqual(staggered))
+                throw new Exception("Garmin dates or dashboard geometry");
+            await Option("Replace key");
+            if (_options!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<PasswordBox>()).Single().Password != "")
+                throw new Exception("Garmin replacement must not prefill a key");
+            await Option("Cancel");
+            _workouts = null;
+            await Press(_settings!, "Azure");
             await Press(_settings!, "App preferences");
             var system = _root.ActualTheme;
             async Task Pick(ThemeMode choice, ElementTheme expected)
