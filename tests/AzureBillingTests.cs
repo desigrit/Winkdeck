@@ -78,7 +78,7 @@ internal static class AzureBillingTests
         var old = new Preferences { Tiles = Enumerable.Range(0, 7).Select(i => new Tile { Position = 6 - i, Enabled = i != 1 }).ToArray() };
         old.Tiles[3].W = 524; old.Tiles[3].SetW = 125;
         var adjusted = Preferences.Normalize(old);
-        check(Layout.Order(adjusted.Tiles).SequenceEqual(new[] { 6, 5, 4, 3, 2, 1, 0, 7 }) && adjusted.Tiles[Layout.Azure].Enabled &&
+        check(Layout.Order(adjusted.Tiles).SequenceEqual(new[] { 6, 5, 4, 3, 2, 1, 0, 7, 8 }) && adjusted.Tiles[Layout.Azure].Enabled &&
             !adjusted.Tiles[1].Enabled && adjusted.Tiles[3].W == 524, "Azure appends to a saved seven-card order");
     }
 

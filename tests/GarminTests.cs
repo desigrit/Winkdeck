@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using HQ;
+using System.IO.Compression;
 
 internal static class GarminTests
 {
@@ -49,7 +50,8 @@ internal static class GarminTests
         check(r[2].RequestUri!.Query == "?start=50&limit=50&startDate=2028-02-01&endDate=2028-02-29&excludeChildren=true",
             "leap month, pagination and multisport exclusion");
         check(month.Month.Day == 1 && month.Days.Length == 2 && month.Activities == 51 &&
-            month.Days[0] == new WorkoutDay(new(2028, 2, 1), 1) && month.Days[1].Activities == 50 &&
+            month.Days[0].Date == new DateOnly(2028, 2, 1) && month.Days[0].Sessions.Single().Name == "private" &&
+            month.Days[1].Activities == 50 &&
             !JsonSerializer.Serialize(month).Contains("private"), "local dates, distinct IDs, chronological days and no names");
         check((await api.ReadMonth(mar, default)).Days.Length == 0 && r.Count == 4 &&
             r[3].RequestUri!.Query.Contains("endDate=2028-03-03"), "empty current month and cached bearer, local day");
@@ -100,5 +102,77 @@ internal static class GarminTests
             check(!store.Exists, "disconnect Garmin");
         }
         finally { store.Remove(); Directory.Delete(folder); }
+        await VerifyWorkout(check, clock);
+    }
+
+    static async Task VerifyWorkout(Action<bool,string> check, Clock clock)
+    {
+        var date = new DateOnly(2028, 2, 29);
+        var daily = new Handler(Reply("example"), Reply("""
+            {"data":[{"calendarDate":"2028-02-28","movement":{"steps":712}},
+            {"calendarDate":"2028-02-29","movement":{"steps":{"value":5231}},
+            "heartRate":{"restingValue":60},"stress":{"avgLevel":0}}]}
+            """), Reply("""[{"calendarDate":"2028-02-29","sleepScores":{"overall":{"value":84}}}]"""),
+            Reply("""
+            {"previousDateWeight":{"weight":78000},"dailyWeightSummaries":[
+            {"summaryDate":"2028-02-29","allWeightMetrics":[{"weight":73500,"timestampGMT":200},{"weight":73600,"timestampGMT":100}]}]}
+            """), Reply("""{"fitnessAge":39.5}"""),
+            Reply("""{"data":[{"calendarDate":"2028-02-29","movement":{"steps":0},"stress":{"avgLevel":-1}}]}"""),
+            Reply("",HttpStatusCode.NotFound), Reply("""{"dailyWeightSummaries":[],"previousDateWeight":{"weight":75000}}"""),
+            Reply("", HttpStatusCode.ServiceUnavailable));
+        var api = new Garmin("sample", new(daily), clock);
+        check(await api.ReadDay(date,default) == new DayStats(5231,73.5,60,84,0,39.5), "six daily readings with latest weight in kg");
+        check(await api.ReadDay(date,default) == new DayStats(0,null,null,null,null,null,true), "missing, partial and zero readings are distinct");
+        check(daily.Requests.Skip(1).All(m => m.RequestUri!.AbsoluteUri.Contains("2028-02-29") &&
+            m.Headers.Authorization!.Scheme == "Bearer"), "daily calls scoped to selected date");
+
+        var fit = TestFit();
+        using var memory = new MemoryStream();
+        using (var zip = new ZipArchive(memory,ZipArchiveMode.Create,true))
+        {
+            using var f = zip.CreateEntry("run.fit").Open();
+            f.Write(fit);
+        }
+        var mock = new Handler(Reply("auth"), Reply("""
+            [{"activityId":34,"startTimeLocal":"2028-02-29 11:48:00","activityName":"Ride","duration":2280,
+              "averageHR":115,"maxHR":151,"calories":254,"elapsedDuration":2435},
+             {"activityId":19,"startTimeLocal":"2028-02-29 08:15:00","activityType":{"typeKey":"indoor_walk"}}]
+            """), new HttpResponseMessage { Content = new ByteArrayContent(memory.ToArray()) });
+        api = new Garmin("sample", new(mock), clock);
+        var month = await api.ReadMonth(date,default);
+        var sessions = month.Days.Single().Sessions;
+        check(sessions[0].Name == "Indoor Walk" && sessions[1] is { Name: "Ride", Average:115,Peak:151,Calories:254,
+            Duration:2280,Elapsed:2435 } && mock.Requests.Count == 2, "sort sessions and defer FIT download");
+        var trace = await api.ReadPulse(sessions[1],default);
+        check(trace.SequenceEqual(new Pulse[] {new(0,105),new(3,151),new(9,120)}) &&
+            mock.Requests.Last().RequestUri!.AbsolutePath == "/download-service/files/activity/34",
+            "selected activity, compressed time rollover, developer field, invalid HR and big-endian records");
+        fit[14] ^= 1;
+        foreach (byte[] invalid in new[] { fit, fit[..20], Array.Empty<byte>() })
+        {
+            try { FitPulse.Decode(invalid,null,default); check(false,"corrupt FIT accepted"); }
+            catch (InvalidDataException) { check(true, "discard corrupt FIT"); }
+        }
+    }
+
+    static byte[] TestFit()
+    {
+        byte[] messages = [
+            0x60,0,0,20,0,2, 253,4,0x86, 3,1,2, 1,0,2,0,
+            0, 30,0,0,0,105,0,0,
+            0x81,151,0,0,
+            0, 38,0,0,0,255,0,0,
+            0x41,0,1,0,20,2, 3,1,2,253,4,0x86,
+            1,120,0,0,0,39
+        ];
+        byte[] file = [12,16,0,0,(byte)messages.Length,0,0,0,46,70,73,84,..messages,0,0];
+        int crc=0;
+        foreach (byte b in file[..^2])
+        {
+            crc ^= b;
+            for (int i=0;i<8;i++) crc = (crc>>1) ^ ((crc&1)*0xa001);
+        }
+        file[^2]=(byte)crc; file[^1]=(byte)(crc>>8);
+        return file;
     }
 }

@@ -224,6 +224,7 @@ internal sealed partial class MainWindow : Window
             else if (_settings != null) HideSettings();
             else if (_detailHost != null) CloseResource();
             else if (_palette != null) { _palette = null; LightsTile(); }
+            else if (_garminDate != null) GarminBack();
             else if (AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen) ToggleFull();
         }
         else return;
@@ -359,7 +360,7 @@ internal sealed partial class MainWindow : Window
             if (animate && Motion && _settings == null) Move(frame, old.GetValueOrDefault(i), b);
             else { frame.RenderTransform = null; frame.Place(b.X, b.Y, b.Width, b.Height); }
         }
-        CaptionsTile(); LightsTile(); MediaTile(); PowerTile(); WeatherTile(); MetersTile(); GitHubTile(); AzureTile();
+        CaptionsTile(); LightsTile(); MediaTile(); PowerTile(); WeatherTile(); MetersTile(); GitHubTile(); AzureTile(); GarminTile();
         if (_draft != null) PositionGrips();
         if (_settings != null) PositionPreview();
     }

@@ -9,7 +9,8 @@ public enum MeterStyle { Classic, Tide, Ridgelines, SplitFlap, TuningScale }
 
 public sealed class Preferences
 {
-    public Tile[] Tiles { get; set; } = Enumerable.Range(0, Layout.Count).Select(_ => new Tile()).ToArray();
+    public Tile[] Tiles { get; set; } = Enumerable.Range(0, Layout.Count).Select(i => new Tile { Enabled = i != Layout.Garmin }).ToArray();
+    public bool GarminPounds { get; set; } = System.Globalization.RegionInfo.CurrentRegion.IsMetric == false;
     // Read the 1.7.1 split once. Subsequent layouts follow the cards themselves.
     [System.Text.Json.Serialization.JsonPropertyName("TopRows")]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -61,13 +62,13 @@ public sealed class Preferences
         try
         {
             var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName));
-            return Normalize(p);
+            return Normalize(p, new GarminKeyStore(Folder).Exists);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
     }
-    internal static Preferences Normalize(Preferences? p)
+    internal static Preferences Normalize(Preferences? p, bool garminConnected = false)
     {
-        if (p?.Tiles is not { Length: 6 or 7 or Layout.Count } || p.Tiles.Any(t => t is null || t.Size is < 0 or > 2)
+        if (p?.Tiles is not { Length: 6 or 7 or 8 or Layout.Count } || p.Tiles.Any(t => t is null || t.Size is < 0 or > 2)
             || p.Meters is not { Length: 3 } || !p.Meters.Contains(true) || p.Source is < 0 or > 2
             || p.Bridge is null || p.HueKey is null || p.Plug is null || p.Certificate is null
             || p.Location is { Name: null } or { Timezone: null }
@@ -76,7 +77,8 @@ public sealed class Preferences
         {
             int next = p.Tiles.Length;
             bool ordered = p.Tiles.Select(t => t.Position).Order().SequenceEqual(Enumerable.Range(0, next));
-            p.Tiles = [..p.Tiles, new Tile { Enabled = p.Tiles.Any(t => t.Enabled), Position = ordered ? next : -1 }];
+            bool enabled = (next != Layout.Garmin || garminConnected) && p.Tiles.Any(t => t.Enabled);
+            p.Tiles = [..p.Tiles, new Tile { Enabled = enabled, Position = ordered ? next : -1 }];
         }
         if (p.LegacyRows != null)
         {

@@ -7,9 +7,12 @@ using System.Text.Json;
 
 namespace HQ;
 
-// Keep only what the calendar needs. Garmin's summaries can also contain names,
-// coordinates, sensor measurements and device IDs. Never log or cache the payload.
-internal sealed record WorkoutDay(DateOnly Date, int Activities);
+// Keep a minimal in-memory projection. Never log or cache the raw payload.
+internal sealed record WorkoutDay(DateOnly Date, int Activities)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public GarminActivity[] Sessions { get; init; } = [];
+}
 internal sealed record WorkoutMonth(DateOnly Month, WorkoutDay[] Days)
 {
     public int Activities => Days.Sum(d => d.Activities);
@@ -56,7 +59,7 @@ internal sealed class GarminThrottle(DateTimeOffset retryAt)
 
 // One client per connected account. Tokens only live in memory. The only
 // destinations are Garmin's Personal API token and activity search endpoints.
-internal sealed class Garmin
+internal sealed partial class Garmin
 {
     const string Root = "https://personal.connectapi.garmin.com";
     const string TokenUrl = Root + "/personalapitoken-service/personal-api/personal-api-key/token";
@@ -64,7 +67,7 @@ internal sealed class Garmin
     const int PageSize = 50;
     static readonly HttpClient Transport = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
-        Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 8 * 1024 * 1024
+        Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 16 * 1024 * 1024
     };
     readonly HttpClient _http;
     readonly TimeProvider _clock;
@@ -94,7 +97,7 @@ internal sealed class Garmin
         {
             if (_clock.GetUtcNow() < _retryAt) throw new GarminThrottle(_retryAt);
             var seen = new HashSet<long>();
-            var counts = new SortedDictionary<DateOnly, int>();
+            var sessions = new SortedDictionary<DateOnly, List<GarminActivity>>();
             for (int offset = 0; offset < 5000;)
             {
                 string url = FormattableString.Invariant(
@@ -102,9 +105,10 @@ internal sealed class Garmin
                 using var response = await Search(url, ct).ConfigureAwait(false);
                 using var page = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
                 int before = seen.Count;
-                int size = AddPage(page.RootElement, month, end, seen, counts);
+                int size = AddPage(page.RootElement, month, end, seen, sessions);
                 if (size < PageSize)
-                    return new(month, counts.Select(pair => new WorkoutDay(pair.Key, pair.Value)).ToArray());
+                    return new(month, sessions.Select(pair => new WorkoutDay(pair.Key, pair.Value.Count)
+                        { Sessions = pair.Value.OrderBy(x => x.Start).ToArray() }).ToArray());
                 if (seen.Count == before) break;
                 offset += size;
             }
@@ -114,7 +118,7 @@ internal sealed class Garmin
     }
 
     static int AddPage(JsonElement page, DateOnly month, DateOnly end, HashSet<long> seen,
-        SortedDictionary<DateOnly, int> counts)
+        SortedDictionary<DateOnly, List<GarminActivity>> sessions)
     {
         if (page.ValueKind != JsonValueKind.Array) throw new InvalidDataException();
         foreach (var item in page.EnumerateArray())
@@ -128,7 +132,10 @@ internal sealed class Garmin
                 !DateOnly.TryParseExact(text.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var day)) throw new InvalidDataException();
             if (seen.Add(number) && day >= month && day <= end)
-                counts[day] = counts.GetValueOrDefault(day) + 1;
+            {
+                if (!sessions.TryGetValue(day, out var rows)) sessions[day] = rows = [];
+                rows.Add(Activity(item, number));
+            }
         }
         return page.GetArrayLength();
     }

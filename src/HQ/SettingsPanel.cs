@@ -8,7 +8,7 @@ internal sealed partial class MainWindow
 {
     // Inspector pages use the tile IDs, including direct links from the dashboard.
     const int CaptionPage = 0, HomePage = 1, MediaPage = 2, WeatherPage = 4, SystemPage = 5,
-        AzurePage = Layout.Azure, AppPage = Layout.Count, GarminPage = AppPage + 1;
+        AzurePage = Layout.Azure, AppPage = Layout.Count, GarminPage = Layout.Garmin;
     Canvas? _settings, _tileHeader, _preview;
     int _page, _searchId, _lastTile = SystemPage;
     StackPanel? _options;
@@ -77,11 +77,6 @@ internal sealed partial class MainWindow
         done.CornerRadius = new(33);
         _options = new StackPanel { Spacing = 9, Padding = new(0, 3, 0, 14) };
         if (page == AppPage) AppPreferences(panel);
-        else if (page == GarminPage)
-        {
-            TileRail(panel);
-            GarminSettings(panel);
-        }
         else
         {
             TileRail(panel);
@@ -109,6 +104,7 @@ internal sealed partial class MainWindow
                 case SystemPage: SystemSettings(); break;
                 case Layout.GitHub: GitHubSettings(); break;
                 case AzurePage: AzureSettings(); break;
+                case GarminPage: GarminSettings(); break;
             }
         }
         PlaceNotice();
@@ -116,12 +112,11 @@ internal sealed partial class MainWindow
         if (opening) Arrive(panel);
         else if (switched) Arrive(_options);
         // Keyboard navigation stays inside the visible settings surface.
-        var target = page == AppPage ? "App preferences" : InspectorTitle(page);
+        var target = page == AppPage ? "App preferences" : Layout.Titles[page];
         panel.Children.OfType<Button>().First(b => AutomationProperties.GetName(b) == target)
             .Focus(FocusState.Programmatic);
     }
 
-    static string InspectorTitle(int id) => id == GarminPage ? "Garmin" : Layout.Titles[id];
     static FrameworkElement TileIcon(int id, string color) => id switch
     {
         CaptionPage => Wave(false, color),
@@ -132,7 +127,7 @@ internal sealed partial class MainWindow
         SystemPage => Art(new MotionArt.SystemMeter { Color_FFFFFF = Brush(color).Color }, 28, 28),
         Layout.GitHub => CardHeader.Symbol(Mark.Branch, color),
         AzurePage => CardHeader.Symbol(Mark.Cloud, color),
-        GarminPage => Icon("\uE787", 26, color),
+        GarminPage => CardHeader.Symbol(Mark.Pulse, color),
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -140,17 +135,17 @@ internal sealed partial class MainWindow
     {
         panel.At(Round(Dark ? "1D1F23" : Card, 30), 30, 108, 346, 582);
         int slot = 0;
-        foreach (int id in Layout.Order(_prefs.Tiles).Append(GarminPage))
+        foreach (int id in Layout.Order(_prefs.Tiles))
         {
             bool selected = _page == id;
-            bool enabled = id == GarminPage || _prefs.Tiles[id].Enabled;
-            var option = panel.At(Btn(InspectorTitle(id), () => { if (!selected) Settings(id); },
+            bool enabled = _prefs.Tiles[id].Enabled;
+            var option = panel.At(Btn(Layout.Titles[id], () => { if (!selected) Settings(id); },
                 bg: selected ? Pad : Clear), 42, 122 + 62 * slot++, 322, 58);
             option.CornerRadius = new(19);
             string tint = Dark ? Accent : "865C00";
             var cell = new Canvas { Width = 322, Height = 58, IsHitTestVisible = false };
             cell.At(TileIcon(id, selected ? tint : Muted), 21, 15, 28, 28);
-            cell.Label(InspectorTitle(id), 67, 0, 212, 58, 24, enabled || selected ? Ink : Muted, selected);
+            cell.Label(Layout.Titles[id], 67, 0, 212, 58, 24, enabled || selected ? Ink : Muted, selected);
             if (selected) cell.At(new Ellipse { Fill = Brush(tint) }, 291, 24, 10, 10);
             else if (!enabled) cell.At(Icon("\uED1A", 19, Muted), 283, 14, 26, 30);
             option.Content = cell;
@@ -295,8 +290,9 @@ internal sealed partial class MainWindow
             if (tile.Enabled && id == MediaPage) WakeMedia();
             if (tile.Enabled && id == Layout.GitHub) { Wake(_gitSignal); Wake(_allowanceSignal); }
             if (id == AzurePage) AzureVisibility(tile.Enabled);
+            if (id == GarminPage) GarminVisibility(tile.Enabled);
             Relayout(); Save();
-            if (id == AzurePage) Settings(id);
+            if (id is AzurePage or GarminPage) Settings(id);
         }), 630, 0, 80, 58);
         row.At(Round(EdgeColor, 0), 2, 149, 702, 1);
     }

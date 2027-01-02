@@ -21,6 +21,7 @@ internal sealed partial class MainWindow
         _ = Repeat(AudioRead, _audioSignal, 5000);
         _ = Repeat(ChargeRead, _batterySignal, 60000);
         _ = Repeat(AzureRead, _azureSignal, AzureInterval);
+        _ = Repeat(GarminRefresh, _garminSignal, 60000);
         _ = Repeat(ReadGitHubAllowance, _allowanceSignal, AllowanceInterval);
         _ = Repeat(GitHubRead, _gitSignal, () =>
             _githubError != null ? 60000 : _builds?.Runs.Any(r => r.Active) == true ? 15000 : 30000);
