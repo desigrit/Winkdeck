@@ -166,7 +166,7 @@ internal sealed partial class MainWindow
             {
                 bool prev = col > 0 && active.ContainsKey(date.AddDays(-1));
                 bool next = col < 6 && active.ContainsKey(date.AddDays(1));
-                double l = prev ? 0 : (step-size)/2, r = next ? 0 : (step-size)/2;
+                double l = prev ? -0.6 : (step-size)/2, r = next ? -0.6 : (step-size)/2;
                 double radius = size/2;
                 c.At(Round(Teal, 0), x+l, top+(high-size)/2, step-l-r, size).CornerRadius =
                     new(prev ? 0 : radius, next ? 0 : radius, next ? 0 : radius, prev ? 0 : radius);
@@ -178,7 +178,7 @@ internal sealed partial class MainWindow
                 trained ? Bg : future ? Muted : Ink, trained || today, TextAlignment.Center).Tabular();
             if (future) number.Opacity = .77;
             if (today)
-                c.At(Round(trained ? Bg : Ink, 1.5), x+(step-12)/2, top+(high+size)/2-3, 12, 2.5);
+                c.At(Round(trained ? Bg : Ink, 1.5), x+(step-12)/2, top+(high+size)/2-4, 12, 2);
             if (!future)
                 c.At(HitArea(label, () => SelectDate(date, workout)), x, top, step, high).Tag = date;
         }

@@ -630,9 +630,14 @@ internal sealed partial class MainWindow
                 connectGarmin.IsEnabled || garminKey.ActualHeight < 48 || connectGarmin.ActualHeight < 48)
                 throw new Exception("Garmin key entry or disabled state");
             garminKey.Password = "test";
-            if (!connectGarmin.IsEnabled) throw new Exception("Garmin connect not enabled");
+            // PasswordBox delivers its change notification on the UI dispatcher.
+            for (int retry = 0; !connectGarmin.IsEnabled && retry < 40; retry++) await Task.Delay(25);
+            if (!connectGarmin.IsEnabled) throw new Exception("Garmin connect not enabled after input");
             garminKey.Password = "";
+            for (int retry = 0; connectGarmin.IsEnabled && retry < 40; retry++) await Task.Delay(25);
+            if (connectGarmin.IsEnabled) throw new Exception("Garmin connect still enabled after clearing input");
             await Capture("garmin-connect", 260);
+            if (!garminKey.IsLoaded) throw new Exception("Garmin key field replaced during entry");
             _calendars[demoMonth] = (example, DateTimeOffset.Now);
             ShowGarmin();
             await Press(_tileHeader!, "Show Garmin, off");

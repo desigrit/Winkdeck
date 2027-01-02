@@ -13,7 +13,8 @@ internal sealed partial class MainWindow
     {
         bool multiple = _sessions.Length > 1, compact = h < 274;
         double inset = w < 390 ? 18 : 24;
-        var title = c.Label(activity.Name, inset, 59, w-2*inset-(multiple ? 85 : 0), 36, compact ? 21 : 24, Ink, true);
+        double titleWidth = w-2*inset-(multiple ? 85 : 0);
+        c.Label(activity.Name, inset, 59, titleWidth, 36, compact ? 21 : 24, Ink, true);
         if (multiple)
         {
             var next = c.At(Btn($"{_sessionIndex+1}/{_sessions.Length}", () =>
@@ -31,7 +32,7 @@ internal sealed partial class MainWindow
         string info = string.Join("   ·   ", facts);
         c.Label(info, inset, compact ? 89 : 94, w-2*inset, 27, w < 390 ? 16 : 18, Muted).Tabular();
         var read = c.At(HitArea(activity.Name + ", " + info, () => CardNotice(GarminPage, activity.Name), false),
-            inset, 61, title.Parent is Grid row ? row.Width : w-2*inset, compact ? 52 : 60);
+            inset, 61, titleWidth, compact ? 52 : 60);
         ToolTipService.SetToolTip(read, activity.Name);
         double top = compact ? 116 : 128;
         if (_heart is not { Length: >= 2 } samples)
@@ -104,10 +105,11 @@ internal sealed partial class MainWindow
         double px = X(high.Second);
         if (peak == high.Bpm)
             plot.At(new Ellipse { Fill = Brush(color), Stroke = Brush(Card), StrokeThickness = 2 }, px-5, Y(peak)-5, 10, 10);
-        double ax = px < width/2 ? width-112 : 0;
-        plot.At(new Border { Background = Brush(Card), CornerRadius = new(8), Child =
-            Text($"Avg {average} bpm", 15, Ink, true, TextAlignment.Center).Tabular() }, ax,
-            Math.Clamp(avgY-11.5, 20, bottom-14), 112, 23);
+        // Keep the entire trace readable. Put its dashed key across from the peak.
+        double ax = px < width/2 ? width-124 : 0;
+        plot.At(new Line { X2 = 19, Stroke = Brush(Muted), StrokeDashArray = new DoubleCollection { 3, 2 },
+            StrokeThickness = 1.6 }, ax, 12, 20, 3);
+        plot.Label($"Avg {average} bpm", ax+24, 0, 100, 23, 15, Muted, true).Tabular();
         plot.Label($"Peak {peak}", Math.Clamp(px-46, 0, width-92), 0, 92, 23, 16,
             color, true, TextAlignment.Center).Tabular();
         plot.Label("0:00", 0, height-23, 95, 23, 14, Muted);
