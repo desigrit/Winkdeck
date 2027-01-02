@@ -329,6 +329,43 @@ internal sealed partial class MainWindow
                 throw new Exception("Winkdeck executable, title or icon missing");
             await Capture("first-run");
             CheckHeaders();
+            var demoMonth = new DateOnly(2027, 5, 1);
+            var sessionOne = new GarminActivity(1, "Morning ride", new DateTime(2027,5,12,9,15,0), 1840, 1840, 278, 126, 162, null);
+            var sessionTwo = sessionOne with { Id = 2, Name = "Evening strength", Start = sessionOne.Start?.AddHours(8) };
+            var example = new WorkoutMonth(demoMonth, [new(demoMonth, 1) { Sessions = [sessionOne] },
+                new(demoMonth.AddDays(11), 2) { Sessions = [sessionOne, sessionTwo] },
+                new(demoMonth.AddDays(12), 1) { Sessions = [sessionTwo] }, new(demoMonth.AddDays(30), 1) { Sessions = [sessionTwo] }]);
+            _garminToday = demoMonth.AddDays(30);
+            _calendars[demoMonth] = (example, DateTimeOffset.Now);
+            _calendars[demoMonth.AddMonths(-1)] = (new(demoMonth.AddMonths(-1), []), DateTimeOffset.Now);
+            Tiles[GarminPage].Enabled = true;
+            Relayout(false);
+            CheckHeaders();
+            var garminCard = _panels[GarminPage];
+            if (_boxes.Count != 9 || garminCard.Children.OfType<Button>().Count(b => b.Tag is DateOnly) != 31)
+                throw new Exception("Six-week calendar or nine-card layout");
+            await Capture("garmin-month", 300);
+            await Press(garminCard, "Previous month");
+            if (Workouts?.Month != demoMonth.AddMonths(-1)) throw new Exception("Previous Garmin month");
+            await Press(garminCard, "This month");
+            await InvokeButton(garminCard.Children.OfType<Button>().Single(b => b.Tag is DateOnly { Day: 12 }));
+            if (_showDay || _sessions.Length != 2) throw new Exception("Multiple workouts");
+            _heart = Enumerable.Range(0, 921).Select(i => new Pulse(i*2, i == 790 ? 162 :
+                118+(int)(19*Math.Sin(i*.027)+10*Math.Sin(i*.11)+4*Math.Cos(i*.23)))).ToArray();
+            _dayStats = new(8325, null, 57, 83, 27, 36.2);
+            GarminTile();
+            await Capture("garmin-workout", 280);
+            await Press(garminCard, "Day");
+            if (!_showDay || _heart == null) throw new Exception("Day tab lost the workout");
+            await Capture("garmin-day", 240);
+            await Press(garminCard, "Workout");
+            await Press(garminCard, "Next workout");
+            if (_sessionIndex != 1 || _heart != null || _showDay) throw new Exception("Stale heart rate");
+            await Press(garminCard, "Back to calendar");
+            await InvokeButton(garminCard.Children.OfType<Button>().Single(b => b.Tag is DateOnly { Day: 3 }));
+            if (!_showDay || _dayStats != null || _sessions.Length != 0) throw new Exception("Rest day");
+            await Press(garminCard, "Back to calendar");
+            Tiles[GarminPage].Enabled = false; GarminVisibility(false); Relayout(false);
             await Press(_panels[Layout.Azure], "Connect Azure");
             if (_page != AzurePage || _settings == null) throw new Exception("Azure Settings not reachable");
             await Capture("azure-connect");
@@ -586,7 +623,32 @@ internal sealed partial class MainWindow
             }
             await Press(_settings!, "App preferences");
             await Press(_settings!, "Tiles");
-            if (_page != Layout.Azure) throw new Exception("Lost the last inspected tile");
+            if (_page != GarminPage) throw new Exception("Lost the last inspected tile");
+            var garminKey = _options!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<PasswordBox>()).Single();
+            var connectGarmin = Options().Single(b => AutomationProperties.GetName(b) == "Connect Garmin");
+            if (_page != GarminPage || garminKey.PasswordRevealMode != PasswordRevealMode.Hidden ||
+                connectGarmin.IsEnabled || garminKey.ActualHeight < 48 || connectGarmin.ActualHeight < 48)
+                throw new Exception("Garmin key entry or disabled state");
+            garminKey.Password = "test";
+            // PasswordBox delivers its change notification on the UI dispatcher.
+            for (int retry = 0; !connectGarmin.IsEnabled && retry < 40; retry++) await Task.Delay(25);
+            if (!connectGarmin.IsEnabled) throw new Exception("Garmin connect not enabled after input");
+            garminKey.Password = "";
+            for (int retry = 0; connectGarmin.IsEnabled && retry < 40; retry++) await Task.Delay(25);
+            if (connectGarmin.IsEnabled) throw new Exception("Garmin connect still enabled after clearing input");
+            await Capture("garmin-connect", 260);
+            if (!garminKey.IsLoaded) throw new Exception("Garmin key field replaced during entry");
+            _calendars[demoMonth] = (example, DateTimeOffset.Now);
+            ShowGarmin();
+            await Press(_tileHeader!, "Show Garmin, off");
+            await Capture("garmin-dates", 320);
+            await Option("Replace key");
+            if (_options!.Children.OfType<Canvas>().SelectMany(c => c.Children.OfType<PasswordBox>()).Single().Password != "")
+                throw new Exception("Garmin replacement must not prefill a key");
+            await Option("Cancel");
+            await Press(_tileHeader!, "Show Garmin, on");
+            if (!_boxes.SequenceEqual(staggered)) throw new Exception("Garmin changed dashboard geometry");
+            await Press(_settings!, "Azure");
             await Press(_settings!, "App preferences");
             var system = _root.ActualTheme;
             async Task Pick(ThemeMode choice, ElementTheme expected)

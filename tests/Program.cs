@@ -2,6 +2,44 @@ using HQ;
 using System.Text.Json;
 using System.Net;
 
+if (args is ["--garmin-day", var dayText])
+{
+    if (Environment.GetEnvironmentVariable("CI") != null) throw new InvalidOperationException();
+    var day = DateOnly.ParseExact(dayText, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    var api = new Garmin(new GarminKeyStore(Preferences.Folder).Read());
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+    var data = await api.ReadDay(day, timeout.Token);
+    var calendar = await api.ReadMonth(day, timeout.Token);
+    var sessions = calendar.Days.Single(d => d.Date == day).Sessions;
+    foreach (var activity in sessions)
+    {
+        var trace = await api.ReadPulse(activity, timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(new { data, activity.Start, activity.Duration, activity.Calories,
+            activity.Average, activity.Peak, HasName = activity.Name.Length > 0, Samples = trace.Length,
+            First = trace.FirstOrDefault(), Last = trace.LastOrDefault(), Max = trace.MaxBy(p => p.Bpm),
+            Points = trace.Chunk(Math.Max(1, trace.Length / 100)).SelectMany(bucket =>
+                new[] { bucket.MinBy(p => p.Bpm), bucket.MaxBy(p => p.Bpm) }.Distinct().OrderBy(p => p.Second))
+                .Select(p => new[] { p.Second, p.Bpm }) }));
+    }
+    return;
+}
+
+if (args.Contains("--garmin-read"))
+{
+    // Explicit local check only. Neither a key nor a token belongs on a command line.
+    if (Environment.GetEnvironmentVariable("CI") != null) throw new InvalidOperationException();
+    var store = new GarminKeyStore(Preferences.Folder);
+    var api = new Garmin(store.Read());
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    foreach (int offset in args.Contains("--previous") ? new[] { 0, -1 } : new[] { 0 })
+    {
+        var dates = await api.ReadMonth(today.AddMonths(offset), timeout.Token);
+        Console.WriteLine(JsonSerializer.Serialize(dates));
+    }
+    return;
+}
+
 if (args.Contains("--system-sensors"))
 {
     using var sampler = new Sampler();
@@ -52,6 +90,7 @@ void Assert(bool valid, string label)
     checks++;
 }
 static JsonElement Parse(string data) => JsonSerializer.Deserialize<JsonElement>(data);
+await GarminTests.Verify(Assert);
 var random = new Random(42);
 for (int mask = 0; mask < (1 << Layout.Count); mask++)
     for (int shape = 0; shape < 50; shape++)
@@ -250,8 +289,12 @@ Assert(full.Count == 7 && full[6].Width >= 345 && full[5].Height >= 244, "seven-
 var legacy = new Preferences { Tiles = prefs.Tiles[..6].Select((t,i) => t with {Position=5-i}).ToArray(), Source = 2, Theme = ThemeMode.Dark };
 legacy.Tiles[5].W = 740; legacy.Tiles[5].SetW = 63;
 Preferences.Normalize(legacy);
-Assert(legacy.Tiles.Length == 8 && Layout.Order(legacy.Tiles).SequenceEqual(new[] {5,4,3,2,1,0,6,7}) &&
+Assert(legacy.Tiles.Length == 9 && Layout.Order(legacy.Tiles).SequenceEqual(new[] {5,4,3,2,1,0,6,7,8}) && !legacy.Tiles[8].Enabled &&
     legacy.Tiles[5].W == 740 && legacy.Tiles[6].Enabled && legacy.Theme == ThemeMode.Dark && legacy.Source == 2, "v1.4 settings upgrade");
+var linked = Preferences.Normalize(new() { Tiles = new Preferences().Tiles[..8] }, true);
+Assert(Layout.Arrange(linked.Tiles).Count == 9 && Layout.Arrange(linked.Tiles, true)[0].Width == 440, "linked Garmin adds one card");
+linked.Tiles[Layout.Garmin].Enabled = false;
+Assert(!Preferences.Normalize(linked, true).Tiles[Layout.Garmin].Enabled, "hidden Garmin stays hidden");
 prefs.Tiles[6].Enabled = false;
 var grid = Layout.Arrange(prefs.Tiles);
 Assert(grid.Count == 6 && grid.Values.All(b => b.Width is 617 or 618 && b.Height == 302), "default");

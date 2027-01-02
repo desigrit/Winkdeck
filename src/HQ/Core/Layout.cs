@@ -9,8 +9,8 @@ public readonly record struct Box(int X, int Y, int Width, int Height)
 
 public static partial class Layout
 {
-    public static readonly string[] Titles = ["Live captions", "Home", "Now playing", "Shelly plug", "Weather", "System", "GitHub", "Azure"];
-    public const int Count = 8, Shelly = 3, GitHub = 6, Azure = 7, StripControls = 202;
+    public static readonly string[] Titles = ["Live captions", "Home", "Now playing", "Shelly plug", "Weather", "System", "GitHub", "Azure", "Garmin"];
+    public const int Count = 9, Shelly = 3, GitHub = 6, Azure = 7, Garmin = 8, StripControls = 202;
     public const int DimmerExpansion = 348;
     public static string Time(DateTime now) => now.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
     public static int Mask(Tile[] tiles) => Enumerable.Range(0, Count).Sum(i => tiles[i].Enabled ? 1 << i : 0);
@@ -144,7 +144,7 @@ public static partial class Layout
         void Grid(int[] items, int x, int w)
         {
             if (items.Length < 3) { Row(items, x, y, w, height); return; }
-            int n = placed ? RowBreak(t, items) : items.Length == 7 ? 3 : (items.Length + 1) / 2;
+            int n = placed ? RowBreak(t, items) : items.Length is 7 or 9 ? items.Length / 2 : (items.Length + 1) / 2;
             var upper = items[..n]; var lower = items[n..];
             int h = height - Gap;
             double a = upper.Average(Weight), b = lower.Average(Weight);
@@ -192,7 +192,7 @@ public static partial class Layout
         if (live)
         {
             var other = ids.Where(i => i != 0).ToArray();
-            int controls = other.Length > 4 ? 1085 : 718;
+            int controls = other.Length > 6 ? 4 * Base + 3 * Gap : other.Length > 4 ? 1085 : 718;
             rects[0] = new(18, y, other.Length == 0 ? Span : Span - Gap - controls, height);
             if (other.Length == 2)
             {
@@ -204,7 +204,7 @@ public static partial class Layout
         else if (ids.Length == 5 && !placed)
         {
             int side = 0, wide = 0; int[] rest = []; double loss = double.PositiveInfinity;
-            var candidates = ordered ? ids.Take(1) : new int[] { 0, 2, 1, 3, 4, 5, GitHub, Azure }.Where(ids.Contains);
+            var candidates = ordered ? ids.Take(1) : new int[] { 0, 2, 1, 3, 4, 5, GitHub, Azure, Garmin }.Where(ids.Contains);
             foreach (int i in candidates)
             {
                 var r = ids.Where(j => i != j).ToArray();

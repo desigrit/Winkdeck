@@ -320,6 +320,7 @@ internal sealed partial class MainWindow
         if (!_boxes.TryGetValue(0, out var b)) return;
         double w = b.Width, h = b.Height;
         bool snug = Listening && w < 1030;
+        bool narrow = Listening && w < 760;
         double size = snug ? 25 : Math.Clamp(w * .055, 24, 33);
         double buttonHeight = Math.Clamp(h * .27, 76, 102);
         double bandHeight = Math.Clamp(h * .20, 58, 76);
@@ -340,8 +341,8 @@ internal sealed partial class MainWindow
             head.Children.Add(_captionStatus);
         }
         else head.Children.Add(Text("Live captions", size, White, true));
-        c.At(new Grid { Children = { head } }, Listening ? snug ? 22 : 41 : 0, Listening ? snug ? 24 : 35 : top,
-            Listening ? snug ? 208 : 322 : w, Listening ? 76 : size * 1.2);
+        c.At(new Grid { Children = { head } }, Listening ? snug ? 22 : 41 : 0, Listening ? narrow ? 8 : snug ? 24 : 35 : top,
+            Listening ? snug ? 208 : 322 : w, Listening ? narrow ? 60 : 76 : size * 1.2);
         if (_modelRequest && !Listening)
         {
             var model = SpeechModels.Find(_prefs.Model);
@@ -354,13 +355,13 @@ internal sealed partial class MainWindow
             c.At(Btn("Download", () => { _prefs.ApprovedModels.Add(model.Id); _modelRequest = false; Save(); Listen(); }, size: 21, bg: Accent, color: Black), w / 2 - 22, center + 20, 173, 60);
             return;
         }
-        double band = Listening ? snug ? 342 : 414 : Math.Min(425, w - 40);
-        double x = Listening ? w - (snug ? 192 : 251) - band : (w - band) / 2;
-        double y = Listening ? snug ? 28 : 34 : h - top - bandHeight;
+        double band = narrow ? w - 40 : Listening ? snug ? 342 : 414 : Math.Min(425, w - 40);
+        double x = narrow ? 20 : Listening ? w - (snug ? 192 : 251) - band : (w - band) / 2;
+        double y = narrow ? 80 : Listening ? snug ? 28 : 34 : h - top - bandHeight;
         if (Listening)
         {
-            bandHeight = snug ? 68 : 78;
-            var stop = c.At(Btn("Stop", StopListening, size: snug ? 25 : 31, bg: Accent, color: Black), w - (snug ? 174 : 224), y, snug ? 150 : 189, bandHeight);
+            bandHeight = narrow ? 56 : snug ? 68 : 78;
+            var stop = c.At(Btn("Stop", StopListening, size: snug ? 25 : 31, bg: Accent, color: Black), w - (snug ? 174 : 224), narrow ? 10 : y, snug ? 150 : 189, bandHeight);
             _stopButton = stop;
             stop.CornerRadius = new(39);
             var square = Round(Black, 5); square.Width = square.Height = 22;

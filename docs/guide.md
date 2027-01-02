@@ -143,6 +143,20 @@ The bottom row shows the bill for the previous month, including paid invoices. I
 
 Tap that row to change subscriptions, refresh or disconnect. Hiding the card stops polling. **Disconnect** clears the selected account, subscription and amounts from Winkdeck.
 
+## Garmin
+
+Open **Settings > Tiles > Garmin**. Create a [Personal API key in Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken), paste it into the masked field, and select **Connect Garmin**. Winkdeck verifies the key with a read of this month’s activities before saving it. Each Windows user connects their own account.
+
+Tap the month title to alternate between this month and last month. Mint highlights show the local dates of recorded workouts. Consecutive dates share a highlight. A short line marks today.
+
+Tap a highlighted date for **Workout**. The chart marks your average heart rate with a dashed line and your peak with a dot. A counter beside the activity name cycles through multiple workouts. Tap **Day** for steps, sleep score, average stress, resting heart rate, weight and fitness age. A date without a recorded workout opens **Day** directly. Tap the date in the upper left to return to the same month.
+
+Weight uses the latest weigh-in on the selected date. Choose kg or lb in Garmin settings. Fitness age is Garmin’s latest estimate as of that day. A missing measurement stays blank or shows **No data**.
+
+Winkdeck checks the displayed calendar every 15 minutes while it is visible. Use **Refresh** in Garmin settings to check sooner. Only opening a workout downloads its activity file. Winkdeck reads the heart-rate samples in memory and discards the file. Opening **Day** requests that date’s daily readings. Hiding the tile stops refreshes and clears those readings.
+
+Windows protects the key for your account in `Garmin.key` beside your settings. Use **Replace key** to renew it or **Disconnect** to remove it and clear the calendar. You can also [revoke a key in Garmin Connect](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
+
 ## Data and connections
 
 New installations store settings in `%LOCALAPPDATA%\Winkdeck\settings.json`. Upgrades keep using `%LOCALAPPDATA%\HQ` for settings and speech models. Device passwords and the Hue key use Windows data protection for the current account. Location queries go to Open-Meteo. The model is downloaded on demand. Audio and captions stay on the PC. The dashboard communicates with its speech process over private pipes.

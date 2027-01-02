@@ -45,9 +45,10 @@ internal sealed class CaptionTranscript : IDisposable
 
     public void Place(double width, double height, bool snug)
     {
-        Panel.Place(41, 127, width - 82, height - 139);
+        bool narrow = width < 760;
+        Panel.Place(narrow ? 22 : 41, narrow ? 150 : 127, width - (narrow ? 44 : 82), height - (narrow ? 162 : 139));
         _reading.MinHeight = Panel.Height - Host.Margin.Bottom;
-        double size = snug ? 38 : 46;
+        double size = narrow ? 30 : snug ? 38 : 46;
         if (_size == 0)
         {
             _size = size;
@@ -58,7 +59,7 @@ internal sealed class CaptionTranscript : IDisposable
             _size = size;
             foreach (TextBlock block in History.Children) block.FontSize = size;
         }
-        Current.FontSize = snug ? 48 : 59;
+        Current.FontSize = narrow ? 38 : snug ? 48 : 59;
         Scroll.RequestFollow();
     }
 

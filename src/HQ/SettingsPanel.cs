@@ -8,7 +8,7 @@ internal sealed partial class MainWindow
 {
     // Inspector pages use the tile IDs, including direct links from the dashboard.
     const int CaptionPage = 0, HomePage = 1, MediaPage = 2, WeatherPage = 4, SystemPage = 5,
-        AzurePage = Layout.Azure, AppPage = Layout.Count;
+        AzurePage = Layout.Azure, AppPage = Layout.Count, GarminPage = Layout.Garmin;
     Canvas? _settings, _tileHeader, _preview;
     int _page, _searchId, _lastTile = SystemPage;
     StackPanel? _options;
@@ -104,6 +104,7 @@ internal sealed partial class MainWindow
                 case SystemPage: SystemSettings(); break;
                 case Layout.GitHub: GitHubSettings(); break;
                 case AzurePage: AzureSettings(); break;
+                case GarminPage: GarminSettings(); break;
             }
         }
         PlaceNotice();
@@ -126,6 +127,7 @@ internal sealed partial class MainWindow
         SystemPage => Art(new MotionArt.SystemMeter { Color_FFFFFF = Brush(color).Color }, 28, 28),
         Layout.GitHub => CardHeader.Symbol(Mark.Branch, color),
         AzurePage => CardHeader.Symbol(Mark.Cloud, color),
+        GarminPage => CardHeader.Symbol(Mark.Pulse, color),
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -136,17 +138,18 @@ internal sealed partial class MainWindow
         foreach (int id in Layout.Order(_prefs.Tiles))
         {
             bool selected = _page == id;
+            bool enabled = _prefs.Tiles[id].Enabled;
             var option = panel.At(Btn(Layout.Titles[id], () => { if (!selected) Settings(id); },
-                bg: selected ? Pad : Clear), 42, 120 + 70 * slot++, 322, 66);
+                bg: selected ? Pad : Clear), 42, 122 + 62 * slot++, 322, 58);
             option.CornerRadius = new(19);
             string tint = Dark ? Accent : "865C00";
-            var cell = new Canvas { Width = 322, Height = 66, IsHitTestVisible = false };
-            cell.At(TileIcon(id, selected ? tint : Muted), 21, 19, 28, 28);
-            cell.Label(Layout.Titles[id], 67, 0, 212, 66, 24, _prefs.Tiles[id].Enabled || selected ? Ink : Muted, selected);
-            if (selected) cell.At(new Ellipse { Fill = Brush(tint) }, 291, 28, 10, 10);
-            else if (!_prefs.Tiles[id].Enabled) cell.At(Icon("\uED1A", 19, Muted), 283, 18, 26, 30);
+            var cell = new Canvas { Width = 322, Height = 58, IsHitTestVisible = false };
+            cell.At(TileIcon(id, selected ? tint : Muted), 21, 15, 28, 28);
+            cell.Label(Layout.Titles[id], 67, 0, 212, 58, 24, enabled || selected ? Ink : Muted, selected);
+            if (selected) cell.At(new Ellipse { Fill = Brush(tint) }, 291, 24, 10, 10);
+            else if (!enabled) cell.At(Icon("\uED1A", 19, Muted), 283, 14, 26, 30);
             option.Content = cell;
-            AutomationProperties.SetItemStatus(option, selected ? "Selected" : _prefs.Tiles[id].Enabled ? "" : "Hidden");
+            AutomationProperties.SetItemStatus(option, selected ? "Selected" : enabled ? "" : "Hidden");
         }
     }
 
@@ -287,8 +290,9 @@ internal sealed partial class MainWindow
             if (tile.Enabled && id == MediaPage) WakeMedia();
             if (tile.Enabled && id == Layout.GitHub) { Wake(_gitSignal); Wake(_allowanceSignal); }
             if (id == AzurePage) AzureVisibility(tile.Enabled);
+            if (id == GarminPage) GarminVisibility(tile.Enabled);
             Relayout(); Save();
-            if (id == AzurePage) Settings(id);
+            if (id is AzurePage or GarminPage) Settings(id);
         }), 630, 0, 80, 58);
         row.At(Round(EdgeColor, 0), 2, 149, 702, 1);
     }
